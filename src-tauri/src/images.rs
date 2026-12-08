@@ -46,6 +46,9 @@ pub fn decode(data: &[u8]) -> Result<image::DynamicImage, String> {
     static HUGE: Mutex<()> = Mutex::new(());
     let open = || image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string());
     let (w, h) = open()?.into_dimensions().map_err(|e| e.to_string())?;
+    if w.max(h) > 65_535 {
+        return Err("This picture is too big.".into()); // a very long one is small until it's resized
+    }
     let _turn = (w as u64 * h as u64 > 16_000_000).then(|| lock(&HUGE));
     open()?.decode().map_err(|e| e.to_string())
 }
@@ -596,6 +599,13 @@ pub fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_far_too_wide_picture_is_refused() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(70_000, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert!(decode(png.get_ref()).is_err());
+    }
 
     #[test]
     fn export_never_overwrites() {
