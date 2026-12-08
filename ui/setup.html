@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<title>Kura Setup</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="bundle.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="setup.css">
+</head>
+<body class="kr-root">
+<div id="scene" aria-hidden="true"></div>
+<header data-tauri-drag-region><span id="bar-name" data-tauri-drag-region></span><button id="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button></header>
+<section aria-live="polite" data-tauri-drag-region>
+  <div class="kanji" lang="ja" aria-hidden="true">蔵</div>
+  <h1 id="title"></h1>
+  <p id="text"></p>
+  <label id="option"><input type="checkbox" id="tick"><span id="option-text"></span></label>
+  <div class="acts"><button class="kr-btn kr-btn--play" id="go"></button><button class="kr-btn" id="no" hidden>Cancel</button></div>
+</section>
+<div id="shelf" aria-hidden="true"></div>
+<footer><span id="where"></span></footer>
+<div id="doors" aria-hidden="true"><i></i><i></i></div>
+<script src="themes.js"></script>
+<script src="setup.js"></script>
+</body>
+</html>

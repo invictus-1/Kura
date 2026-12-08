@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Kura glyph: the mark in one ink (ink, Kura night #f4ecf1) on a transparent ground, for 16-24px uses. -->
+  <path d="M96 212 L256 112 L416 212" fill="none" stroke="#f4ecf1" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill-rule="evenodd" fill="#f4ecf1" d="M152 236 h208 a24 24 0 0 1 24 24 v124 a24 24 0 0 1 -24 24 h-208 a24 24 0 0 1 -24 -24 v-124 a24 24 0 0 1 24 -24 Z M204 408 V316 a16 16 0 0 1 16 -16 h72 a16 16 0 0 1 16 16 V408 Z"/>
+</svg>

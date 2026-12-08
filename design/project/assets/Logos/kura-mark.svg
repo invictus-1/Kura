@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Kura app icon: a storehouse on the suite's dark rounded tile.
+       tile surface · roof ink · wall beni · door recess surface · door ruri · latch kin (Kura night values) -->
+  <rect width="512" height="512" rx="112" fill="#191419"/>
+  <path d="M96 212 L256 112 L416 212" fill="none" stroke="#f4ecf1" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="128" y="236" width="256" height="172" rx="24" fill="#ff7aa8"/>
+  <path d="M188 408 V304 a20 20 0 0 1 20 -20 h96 a20 20 0 0 1 20 20 V408 Z" fill="#191419"/>
+  <path d="M212 408 V320 a12 12 0 0 1 12 -12 h64 a12 12 0 0 1 12 12 V408 Z" fill="#8fb0ff"/>
+  <circle cx="256" cy="360" r="12" fill="#e8c268"/>
+</svg>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kura</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="bundle.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="kr-root">
+<div id="app">
+  <header id="top" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13.500 16 4.500l13 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 15.500h20V28H6z" fill="var(--beni)"/><path d="M11.500 28v-7.500a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2V28z" fill="var(--ruri)"/><circle cx="18" cy="23.500" r="1.100" fill="var(--kin)"/></svg><b>Kura</b><span>蔵</span></div>
+    <div id="bar" data-tauri-drag-region></div>
+    <div id="win">
+      <button id="w-min" aria-label="Minimize" tabindex="-1"><svg viewBox="0 0 12 12"><path d="M1.500 6h9"/></svg></button>
+      <button id="w-max" aria-label="Maximize" tabindex="-1"><svg viewBox="0 0 12 12"><path d="M2 2h8v8H2z"/></svg></button>
+      <button id="w-close" aria-label="Close" tabindex="-1"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button>
+    </div>
+  </header>
+  <div id="main">
+    <nav id="rail" class="kr-rail" aria-label="Libraries"></nav>
+    <div id="canvas" tabindex="0"><div id="band"><div id="scene"></div><div id="head"></div></div><div id="page"></div></div>
+    <aside id="detail" hidden></aside>
+  </div>
+</div>
+<div id="peek" hidden></div>
+<div id="status" role="status" hidden><span id="status-left"></span><span id="status-right"></span></div>
+<div id="layer"></div>
+<script src="themes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

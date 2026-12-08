@@ -1,0 +1,24 @@
+{
+  "v": 3,
+  "layout": "files",
+  "createdOnFiles": { "v": 1, "at": "2026-11-11T22:19:24Z" },
+  "title": "Kura",
+  "namespace": "Kura",
+  "libraries": [],
+  "sections": {},
+  "groups": ["Logos"],
+  "assetGroups": {
+    "Logos": {
+      "name": "Logos",
+      "tile": "l",
+      "order": ["kura-mark.svg", "kura-glyph.svg"],
+      "files": {
+        "kura-mark.svg": { "name": "kura-mark.svg", "blob": "b2d1b732aacc51829f334ff5e6fdc5a6", "size": 640, "type": "image/svg+xml" },
+        "kura-glyph.svg": { "name": "kura-glyph.svg", "blob": "20c78e158387e812985f92d216117b94", "size": 469, "type": "image/svg+xml" }
+      }
+    }
+  },
+  "blobs": {},
+  "docs": { "sections": [] },
+  "lastChange": { "by": "Claude", "at": "2026-11-11T22:36:25Z", "via": "Claude Code", "note": "Covers are 3:4 portrait over a blurred backdrop, as in the old launcher." }
+}

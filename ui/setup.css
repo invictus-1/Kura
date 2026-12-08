@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+   The setup window: the storehouse at night, and a shelf that fills as Kura goes in. 860 by 540. */
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; user-select: none; background: var(--kura); color: var(--ink); font-family: var(--font-sans); }
+[hidden] { display: none !important; }
+#scene { position: absolute; inset: 0 0 152px; background: var(--sky); overflow: hidden; --fade: 34%; }
+#scene svg { position: absolute; right: 0; bottom: 0; height: 100%; aspect-ratio: 1200 / 360; mask-image: linear-gradient(90deg, transparent var(--fade), #000 calc(var(--fade) + 24%)); }
+#scene .air { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 90%, transparent) 42%, transparent 68%); }
+
+header { position: absolute; inset: 0 0 auto; z-index: 3; height: 40px; display: flex; align-items: center; justify-content: space-between; padding-left: 34px; color: var(--ink-muted); font: 500 12px/16px var(--font-sans); }
+header button { width: 46px; height: 36px; align-self: flex-start; border: 0; background: none; color: inherit; display: grid; place-items: center; }
+header button:hover { background: #d13438; color: #fff; }
+header svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.1; }
+
+section { position: absolute; z-index: 1; left: 34px; top: 52px; width: 400px; height: 330px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.kanji { color: var(--beni); font: 600 54px/62px var(--font-display); }
+h1 { margin: 2px 0 8px; font: var(--title-weight) 34px/42px var(--title); }
+section p { margin: 0 0 16px; min-height: 44px; color: var(--ink); font: 500 14px/22px var(--font-sans); overflow-wrap: anywhere; }
+label { display: flex; align-items: center; gap: 9px; margin-bottom: 18px; color: var(--ink); font: 500 13px/18px var(--font-sans); }
+label input { accent-color: var(--ruri); width: 16px; height: 16px; margin: 0; }
+.acts { display: flex; gap: 9px; min-height: 44px; }
+.acts .kr-btn { height: 44px; min-width: 100px; justify-content: center; padding: 0 22px; border-radius: var(--radius-md); font-size: 15px; background-color: color-mix(in srgb, var(--surface) 66%, transparent); }
+.acts .kr-btn--play { min-width: 150px; background-color: var(--beni); }
+
+/* The shelf */
+#shelf { position: absolute; z-index: 2; inset: auto 0 34px; height: 118px; padding: 0 34px 17px; display: flex; align-items: flex-end; gap: 3px; background: linear-gradient(transparent calc(100% - 22px), var(--plank-e) 0 calc(100% - 21px), var(--plank-a) 0 calc(100% - 14px), var(--plank-b) 0, var(--plank-c)); }
+#shelf::before { content: ""; position: absolute; inset: 0 0 22px; z-index: -1; background: radial-gradient(60% 120% at 50% 100%, var(--lamp), transparent), var(--surface); }
+#shelf i { flex: 1; border-radius: 2px 2px 0 0; background: linear-gradient(90deg, #fff3, #fff0 18% 78%, #0006), var(--c); display: grid; place-items: center; writing-mode: vertical-rl; color: #fffd; font: 600 14px/1 var(--font-display); font-style: normal; text-shadow: 0 1px 3px #0009; opacity: 0; transform: translateY(-46px) rotate(-4deg); transition: transform .34s cubic-bezier(.3, 1.35, .5, 1), opacity .16s; }
+#shelf i.in { opacity: 1; transform: none; }
+footer { position: absolute; z-index: 2; inset: auto 0 0; height: 34px; display: flex; align-items: center; padding: 0 34px; background: var(--kura); color: var(--ink-muted); font: 500 12px/16px var(--font-sans); overflow-wrap: anywhere; }
+
+/* White plaster doors, open on arrival */
+#doors { position: absolute; inset: 0; z-index: 9; pointer-events: none; display: none; }
+.opening #doors { display: block; }
+#doors i { position: absolute; inset: 0 50% 0 0; background: linear-gradient(90deg, #0000 92%, #0002), linear-gradient(#efe7e2, #d9cec9); box-shadow: inset 0 0 0 12px #f7f1ed, inset 0 0 0 14px #b9aca8, 0 0 40px #000a; animation: left .9s .25s cubic-bezier(.7, 0, .2, 1) both; }
+#doors i + i { inset: 0 0 0 50%; animation-name: right; }
+#doors i::after { content: ""; position: absolute; top: 50%; right: 26px; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; border: 5px solid #3a3034; }
+#doors i + i::after { right: auto; left: 26px; }
+@keyframes left { to { transform: translateX(-104%); } }
+@keyframes right { to { transform: translateX(104%); } }
+@media (prefers-reduced-motion: reduce) { #shelf i { transition: none; } }

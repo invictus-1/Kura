@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>Made-up games</title>
+<!-- Covers for games that don't exist, for screenshots and tests. dev/covers.mjs turns each into a picture. -->
+<style>
+@font-face { font-family: Dela; src: url(../ui/fonts/DelaGothicOne-ja.woff2); } @font-face { font-family: Dela; src: url(../ui/fonts/DelaGothicOne.woff2); unicode-range: U+0-2FF; }
+@font-face { font-family: Dot; src: url(../ui/fonts/DotGothic16-ja.woff2); } @font-face { font-family: Dot; src: url(../ui/fonts/DotGothic16.woff2); unicode-range: U+0-2FF; }
+@font-face { font-family: Min; src: url(../ui/fonts/ShipporiMincho-SemiBold.ttf); } @font-face { font-family: Kaku; font-weight: 700; src: url(../ui/fonts/ZenKakuGothicNew-Bold.ttf); }
+body { margin: 0; background: #222; display: flex; flex-wrap: wrap; gap: 10px; }
+.c { position: relative; width: 640px; height: 480px; overflow: hidden; background: #333 center / cover; color: #fff; font-family: Dela; flex: none; }
+.c > * { position: absolute; margin: 0; white-space: pre-line; } .c svg { overflow: visible; }
+h1 { font-weight: 400; line-height: 1.06; } small { font: 700 17px Kaku; letter-spacing: .12em; }
+</style><body><script>
+const S = {
+  hero: ['..hhhh..', '.hhhhhh.', '.hffffh.', '..f..f..', '..ffff..', '.cccccc.', 'fccccccf', '.cccccc.', '..b..b..', '.bb..bb.'],
+  mage: ['...mm...', '..mmmm..', '.mmmmmm.', 'mmffffmm', '..f..f..', '.rrrrrr.', 'rrrrrrrr', '.rrrrrr.', '.rrrrrr.', '.rr..rr.'],
+  cat: ['k......k', 'kk....kk', 'kkkkkkkk', 'kykkkkyk', 'kkkkkkkk', '.kkkkkk.', 'wwwwwwww', '.kkkkkkw', '.kkkkkkw', '.kk..kk.'],
+  slime: ['...ssss...', '.sslsssss.', 'sslsssssss', 'ssosssosss', 'ssosssosss', 'ssssssssss', 'ssssssssss'],
+  castle: ['r....r......r....r', 'rr...rr.....rr...r', 'W....W..r...W....W', 'WWW.WWW.rr.WWW.WWW', 'WwW.WwW.W..WwW.WwW', 'WWWWWWWWWWWWWWWWWW', '.WWwWWWWWWWWWWwWW.', '.WWWWWWdddWWWWWWW.', '.WWWWWddddDWWWWWW.', '.WWwWWddddDWWwWWW.', '.WWWWWddddDWWWWWW.'],
+  ghoul: ['...####...', '..######..', '.########.', '.#..##..#.', '.#..##..#.', '.########.', '.###..###.', '.#.#..#.#.'],
+  chest: ['.gggggggggg.', 'gbbbbbbbbbbg', 'gbbbbbbbbbbg', 'gggggkkggggg', 'gbbbbkkbbbbg', 'gbbbbbbbbbbg', 'gbbbbbbbbbbg', 'gggggggggggg'],
+  pot: ['...w..w...', '..w..w....', '...w..w...', 'iiiiiiiiii', '.iiiiiiii.', 'iiiiiiiiii', 'iiiiiiiiii', '.iiiiiiii.', '.r.rr.rr..'],
+  train: ['.kkkk...........kk..', '.kllk.kkkkkkkkk.kk..', '.kllkkrrrrrrrrrkkk..', '.kkkkrrrrrrrrrrrrrk.', '.rrrrrrrrrrrrrrrrrk.', '.rrrrrrrrrrrrrrrrry.', 'kkkkkkkkkkkkkkkkkkkk', '.ww..ww..ww..ww..ww.', '.ww..ww..ww..ww..ww.'],
+};
+const C = { h: '#ffcf5e', f: '#ffd9b8', c: '#3f7be0', b: '#6b3f2a', m: '#8d5fe0', r: '#e2543c', k: '#1a1622', y: '#ffe45c', w: '#f4f0ff', s: '#58c98b', l: '#c8f7dd', o: '#12321f', W: '#dfe5fa', d: '#7a4a2c', D: '#5b3520', '#': '#e9e2ff', g: '#e7bf52', i: '#3a3540' };
+const px = (n, x, y, s, over = {}) => { const c = { ...C, ...over }; return `<svg style="left:${x}px;top:${y}px" width="1" height="1" shape-rendering="crispEdges">${S[n].map((row, j) => [...row].map((k, i) => c[k] ? `<rect x="${i * s}" y="${j * s}" width="${s + .5}" height="${s + .5}" fill="${c[k]}"/>` : '').join('')).join('')}</svg>`; };
+const t = (x, y, size, text, style = '') => `<h1 style="left:${x}px;top:${y}px;font-size:${size}px;${style}">${text}</h1>`;
+const sm = (x, y, text, style = '') => `<small style="left:${x}px;top:${y}px;${style}">${text}</small>`;
+const disc = (x, y, r, c) => `<svg style="left:0;top:0" width="1" height="1"><circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/></svg>`;
+const raw = (s) => `<svg style="left:0;top:0" width="1" height="1">${s}</svg>`;
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
+const art = (n, p = 'center') => `background-image:url(art/${n}.jpg);background-position:${p}`;
+const shade = 'text-shadow:0 4px 18px #0009,0 2px 0 #0006;';
+// [file, name, folder, engine, size, background, inside]
+const GAMES = [
+  ['lighthouse', 'The Lighthouse Below', 'Adventure', 'Godot', '', art('sea1', '100% 0'), t(34, 40, 62, 'The\nLighthouse\nBelow', 'font-family:Min;' + shade)],
+  ['lanterns', '灯籠流し Lanterns Adrift', 'Adventure', 'RPG Maker MZ', '', art('harbour1', '25% 0'), t(40, 60, 104, '灯籠流し', 'font-family:Min;letter-spacing:.06em;' + shade) + sm(48, 196, 'LANTERNS ADRIFT')],
+  ['slime', 'Slime & Supper', 'RPG', 'RPG Maker MV', '', art('meadow1'), t(40, 52, 88, 'Slime &amp;\nSupper', 'color:#fff;-webkit-text-stroke:10px #1f5c38;paint-order:stroke fill;') + px('pot', 356, 290, 16) + px('slime', 96, 312, 15) + px('slime', 246, 352, 9, { s: '#ff9bb8', l: '#ffe1ea', o: '#5b1830' })],
+  ['cat', 'Midnight Cat Express', 'Adventure', 'RPG Maker MZ', '', art('night1', '70% 0'), t(36, 44, 70, 'Midnight\nCat\nExpress', 'color:#ffe9a0;' + shade) + px('cat', 420, 236, 20)],
+  ['snow', '雪国終着駅', 'Visual novels', 'Ren\'Py', '', art('snow1', '40% 0'), `<h1 style="right:44px;top:34px;font:400 74px/1.1 Min;writing-mode:vertical-rl;color:#20344f">雪国終着駅</h1>` + px('train', 34, 330, 13, { r: '#a8323c' })],
+  ['neon', 'Neon Alley 9', 'Action', 'Unity', '', art('city1', '30% 0'), t(40, 60, 96, 'NEON\nALLEY', 'font-family:Dot;color:#ff8ac6;text-shadow:0 0 22px #ff3d97,0 0 4px #ff3d97;') + t(430, 50, 250, '9', 'font-family:Dot;color:#7ff2ff;text-shadow:0 0 30px #22d3ee;')],
+  ['dune', 'Dune Courier', 'Adventure', 'Godot', '', art('dunes1', '90% 0'), t(40, 284, 80, 'Dune\nCourier', 'color:#ffe6bd;') + px('hero', 470, 262, 12, { c: '#b4452c', h: '#f1e1c4' })],
+  ['hanami', '花見前線', 'Visual novels', 'Ren\'Py', '', art('blossom1', '30% 0'), t(52, 46, 108, '花見\n前線', 'color:#fff;-webkit-text-stroke:12px #c9517e;paint-order:stroke fill;')],
+  ['castle', 'Castle on the Ninth Hill', 'RPG', 'RPG Maker MZ', '', art('ridge1', '60% 0'), px('castle', 250, 132, 18, { W: '#2a1748', w: '#ffd95e', r: '#ff7f93', d: '#120a26', D: '#120a26' }) + t(34, 350, 48, 'Castle on the\nNinth Hill', 'font-family:Min;' + shade)],
+  ['aurora', 'Aurora Camp', 'Cozy', 'Unity', '', art('aurora1', '70% 0'), t(44, 208, 74, 'Aurora\nCamp', 'font-family:Kaku;font-weight:700;color:#d7ffef;' + shade)],
+  ['inn', '迷宮の宿屋', 'RPG', 'Wolf RPG', '', 'background:radial-gradient(circle at 50% 70%,#8a4a1c,#2b1710 52%,#0e0a0d)', t(70, 40, 100, '迷宮の\n宿屋', 'font-family:Dot;color:#ffe2ae;text-shadow:0 6px 0 #5a2a12;') + px('mage', 96, 310, 14) + px('hero', 262, 310, 14) + px('chest', 420, 326, 13)],
+  ['ghoul', 'Ghoul School', 'Action', 'Unity', '', 'background:linear-gradient(#2a1650,#6a2f8a)', raw(times(9, (i) => `<rect x="${i * 80 - 20}" y="0" width="38" height="480" fill="#fff" opacity=".04"/>`)) + px('ghoul', 80, 210, 22) + px('ghoul', 342, 250, 16, { '#': '#b8f5c8' }) + px('ghoul', 506, 300, 11, { '#': '#ffc2dc' }) + t(40, 34, 78, 'GHOUL\nSCHOOL', 'color:#b8ff6a;-webkit-text-stroke:10px #1d0d3a;paint-order:stroke fill;')],
+  ['sun', '日の丸弁当騎士団', 'Action', 'Wolf RPG', '', 'background:#f3ead6', disc(320, 226, 176, '#d8352c') + t(56, 120, 92, '日の丸弁当\n騎士団', 'color:#1f1713;-webkit-text-stroke:12px #f3ead6;paint-order:stroke fill;letter-spacing:.04em;')],
+  ['tower', 'Forty Floors Up', 'Action', 'Godot', 'width:400px;height:560px;', 'background:linear-gradient(#1c3f6b,#f2916b)', raw(times(13, (i) => `<path d="M${200 - 40 - i * 9},${80 + i * 38}h${80 + i * 18}v34h${-80 - i * 18}z" fill="${i % 2 ? '#22263f' : '#2d3357'}"/><rect x="${180 + (i % 3) * 22}" y="${88 + i * 38}" width="14" height="18" fill="#ffd87a"/>`)) + t(26, 22, 54, 'FORTY\nFLOORS\nUP', 'color:#fff3da;' + shade)],
+  ['tea', 'お茶と魔女', 'Cozy', 'RPG Maker MZ', 'width:400px;height:560px;', 'background:linear-gradient(#d9ead0,#8fc19a)', disc(200, 330, 140, '#f6f3dc') + px('mage', 124, 226, 19, { m: '#2f6b4a', r: '#4f9a70' }) + `<h1 style="left:30px;top:26px;font:400 66px/1.1 Min;color:#1d4a33">お茶と魔女</h1>` + sm(34, 112, 'TEA WITH A WITCH', 'color:#1d4a33')],
+  ['deep', 'Slow Submarine', 'Cozy', 'Unity', 'width:800px;height:450px;', 'background:linear-gradient(#1d7fa8,#06243f)', raw(`<g transform="translate(470 250)"><ellipse rx="170" ry="78" fill="#ffc94a"/><path d="M-30,-76h70l-12,-46h-46z" fill="#ffc94a"/><rect x="-40" y="-130" width="60" height="12" rx="6" fill="#e59f22"/><g fill="#0b3554" stroke="#e59f22" stroke-width="9"><circle cx="-80" r="26"/><circle r="26"/><circle cx="80" r="26"/></g></g>${times(16, (i) => `<circle cx="${640 + Math.sin(i) * 60 + i * 5}" cy="${240 - i * 15}" r="${4 + i % 5 * 2}" fill="none" stroke="#bfefff" stroke-width="2"/>`)}`) + t(40, 40, 74, 'Slow\nSubmarine', 'color:#eafaff;' + shade)],
+  ['kite', '凧上げ日和', 'Cozy', 'Godot', 'width:800px;height:450px;', art('meadow3'), t(44, 40, 96, '凧上げ\n日和', 'font-family:Kaku;font-weight:700;color:#12406e;-webkit-text-stroke:12px #fff;paint-order:stroke fill;') + raw('<g transform="translate(600 150) rotate(16)"><path d="M-60,-76H60V76H-60Z" fill="#fff6e2" stroke="#7a3a20" stroke-width="6"/><circle r="38" fill="#d8352c"/><path d="M-30,76q-20,60 10,110M30,76q20,60 -6,120" stroke="#d8352c" stroke-width="7" fill="none"/></g>')],
+  ['detective', 'The Parasol Case', 'Visual novels', 'Ren\'Py', '', 'background:#1d2a3f', raw(`<g transform="translate(470 262)">${times(8, (i) => `<path transform="rotate(${i * 45})" d="M0,0L-74,-178A193,193 0 0 1 74,-178Z" fill="${i % 2 ? '#e8d9b8' : '#b23a48'}"/>`)}<circle r="12" fill="#1d2a3f"/></g>${times(30, (i) => `<path d="M${(i * 83) % 660},${(i * 47) % 480}l-8,34" stroke="#8fb0d8" stroke-width="2" opacity=".5"/>`)}`) + t(36, 44, 64, 'The\nParasol\nCase', 'font-family:Min;color:#f4ead2;' + shade)],
+  ['star', '星屑配達人', 'RPG', 'RPG Maker MV', '', art('night3'), t(44, 46, 84, '星屑\n配達人', 'font-family:Min;color:#fff;' + shade) + px('hero', 440, 250, 16, { c: '#7b5fe0', h: '#e9e2ff' })],
+  ['fox', 'Nine Tail Alley', 'Action', 'Wolf RPG', '', art('city3'), t(38, 296, 76, '九尾横丁', 'color:#ffd27a;-webkit-text-stroke:10px #2a0f3d;paint-order:stroke fill;') + sm(44, 400, 'NINE TAIL ALLEY') + px('cat', 420, 60, 18, { k: '#ff9a4d', y: '#2a0f3d', w: '#fff3da' })],
+  ['dusk', 'Last Train to Dusk', 'Visual novels', 'RPG Maker MV', '', art('ridge3'), px('train', 60, 330, 22, { r: '#3b1d4d', l: '#ffd87a', w: '#120a26', k: '#120a26' }) + t(36, 36, 58, 'Last Train\nto Dusk', 'font-family:Min;' + shade)],
+];
+for (const [id, , , , size, bg, inside] of GAMES) document.body.insertAdjacentHTML('beforeend', `<div class="c" id="${id}" style="${size}${bg}">${inside}</div>`);
+</script>

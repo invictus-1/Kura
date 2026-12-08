@@ -1,0 +1,898 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 invictus-1. Additional terms under section 7: see ADDITIONAL-TERMS.md
+
+// Kura: a shelf for games bought outside Steam, and a viewer for the encrypted
+// pictures inside RPG Maker MV / MZ and WOLF RPG games.
+//
+// The window shows the cached library straight away (load_state), then a background
+// rescan patches what changed. Images are served to the webview through the kura://
+// protocol so the UI never holds picture bytes in script memory.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod images;
+mod library;
+mod setup;
+mod webview2;
+mod wolf;
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Condvar, Mutex, MutexGuard, OnceLock,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{http, window::Color, AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+use images::ImageSet;
+use library::{Game, Library};
+use tauri_plugin_window_state::StateFlags;
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Data {
+    pub libraries: Vec<Library>,
+    pub games: Vec<Game>,
+    pub hidden: Vec<String>,
+    pub covers_dir: Option<String>,
+    pub settings: serde_json::Value,
+}
+
+/// A lock that stays usable after a panic: one broken picture must not take the shelf down.
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Runs something that reads a game's files; a panic on a damaged one becomes an error.
+pub fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("A damaged file couldn't be read.".into()))
+}
+
+/// Windows treats paths that differ only in case as one.
+pub fn key(path: &str) -> String {
+    path.to_lowercase()
+}
+
+type Job = Box<dyn FnOnce(bool) + Send>;
+
+/// Last-in first-out work queue: the picture asked for most recently is the one on screen.
+pub struct Jobs {
+    q: Mutex<Vec<Job>>,
+    cv: Condvar,
+}
+
+impl Jobs {
+    fn new() -> Arc<Jobs> {
+        let jobs = Arc::new(Jobs { q: Mutex::new(Vec::new()), cv: Condvar::new() });
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).saturating_sub(1).clamp(2, 8);
+        for _ in 0..n {
+            let j = jobs.clone();
+            std::thread::spawn(move || loop {
+                let job = {
+                    let mut q = lock(&j.q);
+                    while q.is_empty() {
+                        q = j.cv.wait(q).unwrap_or_else(|e| e.into_inner());
+                    }
+                    q.pop().unwrap()
+                };
+                job(true);
+            });
+        }
+        jobs
+    }
+
+    fn push(&self, job: Job) {
+        let dropped = {
+            let mut q = lock(&self.q);
+            q.push(job);
+            if q.len() > 1500 { Some(q.remove(0)) } else { None }
+        };
+        self.cv.notify_one();
+        if let Some(old) = dropped {
+            old(false);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ThumbCache {
+    map: HashMap<(u64, u32, u32), Arc<Vec<u8>>>,
+    bytes: usize,
+}
+
+pub struct Core {
+    pub dir: PathBuf,
+    pub data: Mutex<Data>,
+    pub images: Mutex<Option<Arc<ImageSet>>>,
+    pub next_set: AtomicU64,
+    pub thumbs: Mutex<ThumbCache>,
+    pub jobs: Arc<Jobs>,
+    pub scanning: AtomicBool,
+    /// A rescan asked for while one was running: it runs once more.
+    pub scan_again: AtomicBool,
+    /// Set when kura.json is there but can't be read: nothing is written over it.
+    pub read_only: bool,
+    pub app: OnceLock<AppHandle>,
+    pub export_cancel: AtomicBool,
+    /// Libraries the last scan couldn't open. Asking here keeps a sleeping drive from holding up the window.
+    pub missing: Mutex<HashSet<String>>,
+}
+
+pub const MOVED: &str = "This folder has moved, or its drive isn't connected.";
+
+/// KURA_DATA gives a test its own shelf.
+fn test_data() -> Option<PathBuf> {
+    std::env::var_os("KURA_DATA").map(PathBuf::from)
+}
+
+pub fn data_dir() -> PathBuf {
+    test_data().unwrap_or_else(|| std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Kura"))
+}
+
+impl Core {
+    fn load() -> Core {
+        let dir = data_dir();
+        let _ = fs::create_dir_all(dir.join("covers"));
+        let _ = fs::create_dir_all(dir.join("cache").join("covers"));
+        let (data, read_only) = read_data(&dir);
+        Core {
+            dir,
+            data: Mutex::new(data),
+            images: Mutex::new(None),
+            next_set: AtomicU64::new(now_ms() as u64),
+            thumbs: Mutex::new(ThumbCache::default()),
+            jobs: Jobs::new(),
+            scanning: AtomicBool::new(false),
+            scan_again: AtomicBool::new(false),
+            read_only,
+            app: OnceLock::new(),
+            export_cancel: AtomicBool::new(false),
+            missing: Mutex::default(),
+        }
+    }
+
+    /// Write kura.json through a temporary file so a crash can never leave half a library.
+    pub fn save(&self, data: &Data) {
+        let res = if self.read_only {
+            Err("kura.json couldn't be read. Close what is using it and start Kura again.".to_string())
+        } else {
+            self.write(data).map_err(|e| e.to_string())
+        };
+        if let (Err(e), Some(app)) = (res, self.app.get()) {
+            let _ = app.emit("save-failed", e);
+        }
+    }
+
+    fn write(&self, data: &Data) -> std::io::Result<()> {
+        use std::io::Write;
+        let tmp = self.dir.join("kura.json.tmp");
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec(data)?)?;
+        // On the disk before it takes the name, so a power cut can't leave an empty file.
+        f.sync_all()?;
+        drop(f);
+        let dest = self.dir.join("kura.json");
+        patiently(|| fs::rename(&tmp, &dest))
+    }
+}
+
+/// An antivirus or a sync program may hold a file for a moment.
+fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut tries = 0;
+    loop {
+        match f() {
+            Err(e) if tries < 8 && e.kind() != std::io::ErrorKind::NotFound => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40 * tries));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// The library, and whether kura.json must be left alone because it couldn't be read.
+fn read_data(dir: &Path) -> (Data, bool) {
+    let file = dir.join("kura.json");
+    let bak = dir.join("kura.json.bak");
+    let parse = |p: &Path| fs::read(p).ok().and_then(|b| serde_json::from_slice::<Data>(&b).ok());
+    match patiently(|| fs::read(&file)) {
+        Ok(b) => {
+            if let Ok(d) = serde_json::from_slice::<Data>(&b) {
+                // The last good one, kept for the day kura.json is damaged.
+                if !d.games.is_empty() {
+                    let tmp = dir.join("kura.json.bak.tmp");
+                    if fs::write(&tmp, &b).is_ok() {
+                        let _ = fs::rename(&tmp, &bak);
+                    }
+                }
+                return (d, false);
+            }
+            let kept = fs::copy(&file, dir.join(format!("kura-damaged-{}.json", now_ms() as u64))).is_ok();
+            (parse(&bak).unwrap_or_default(), !kept)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (parse(&bak).unwrap_or_default(), false)
+        }
+        Err(_) => (parse(&bak).unwrap_or_default(), true),
+    }
+}
+
+pub fn now_ms() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+}
+
+pub fn time_ms(t: std::io::Result<SystemTime>) -> f64 {
+    t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+}
+
+pub fn fnv(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Opens a folder, or its parent with the file selected.
+pub fn explorer(path: &Path, select: bool) {
+    use std::os::windows::process::CommandExt;
+    // Explorer opening a file would run it.
+    if !select && !path.is_dir() {
+        return;
+    }
+    let p = path.to_string_lossy().replace('/', "\\");
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+    // Quoted by hand: Explorer splits an unquoted path at its commas.
+    let arg = if select { format!("/select,\"{p}\"") } else { format!("\"{p}\"") };
+    let _ = std::process::Command::new(windows.join("explorer.exe")).raw_arg(arg).spawn();
+}
+
+// ------------------------------------------------------------------ snapshot
+
+#[derive(Serialize)]
+struct LibView {
+    path: String,
+    name: String,
+    missing: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct Snapshot {
+    libraries: Vec<serde_json::Value>,
+    games: Vec<Game>,
+    settings: serde_json::Value,
+    covers_dir: Option<String>,
+    scanning: bool,
+}
+
+fn snapshot(core: &Core) -> Snapshot {
+    let d = lock(&core.data).clone();
+    let missing = lock(&core.missing).clone();
+    let libs: Vec<LibView> = d
+        .libraries
+        .iter()
+        .map(|l| LibView { path: l.path.clone(), name: l.name.clone(), missing: missing.contains(&l.path) })
+        .collect();
+    let hidden: HashSet<String> = d.hidden.iter().map(|p| key(p)).collect();
+    let games = d
+        .games
+        .iter()
+        .filter(|g| g.present && !hidden.contains(&key(&g.path)) && d.libraries.iter().any(|l| l.path == g.lib))
+        .cloned()
+        .collect();
+    Snapshot {
+        libraries: libs.iter().map(|l| serde_json::to_value(l).unwrap()).collect(),
+        games,
+        settings: d.settings,
+        covers_dir: d.covers_dir,
+        scanning: core.scanning.load(Ordering::Relaxed),
+    }
+}
+
+// ------------------------------------------------------------------ library commands
+
+#[tauri::command(async)]
+fn load_state(core: State<'_, Arc<Core>>) -> Snapshot {
+    snapshot(&core)
+}
+
+#[tauri::command]
+fn rescan(app: AppHandle, core: State<'_, Arc<Core>>) {
+    core.scan_again.store(true, Ordering::SeqCst);
+    if core.scanning.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let core = core.inner().clone();
+    std::thread::spawn(move || loop {
+        while core.scan_again.swap(false, Ordering::SeqCst) {
+            let _ = guarded(|| {
+                library::scan_all(&core);
+                Ok(())
+            });
+        }
+        core.scanning.store(false, Ordering::SeqCst);
+        let _ = app.emit("library", snapshot(&core));
+        // One asked for in between.
+        if !core.scan_again.load(Ordering::SeqCst) || core.scanning.swap(true, Ordering::SeqCst) {
+            break;
+        }
+    });
+}
+
+#[tauri::command(async)]
+fn add_library(core: State<'_, Arc<Core>>, path: String) -> Snapshot {
+    {
+        let mut d = lock(&core.data);
+        let mut p = path.trim_end_matches(['\\', '/']).to_string();
+        // "D:" alone means whatever folder is current on D; the drive itself is "D:\\".
+        if p.ends_with(':') {
+            p.push('\\');
+        }
+        if !d.libraries.iter().any(|l| l.path.to_lowercase() == key(&p)) {
+            let name = Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
+            d.libraries.push(Library { path: p, name });
+            core.save(&d);
+        }
+    }
+    snapshot(&core)
+}
+
+#[tauri::command(async)]
+fn remove_library(core: State<'_, Arc<Core>>, path: String) -> Snapshot {
+    {
+        let mut d = lock(&core.data);
+        d.libraries.retain(|l| l.path != path);
+        core.save(&d);
+    }
+    snapshot(&core)
+}
+
+#[tauri::command(async)]
+fn rename_library(core: State<'_, Arc<Core>>, path: String, name: String) -> Snapshot {
+    {
+        let mut d = lock(&core.data);
+        if let Some(l) = d.libraries.iter_mut().find(|l| l.path == path) {
+            l.name = name;
+        }
+        core.save(&d);
+    }
+    snapshot(&core)
+}
+
+#[tauri::command(async)]
+fn set_covers_dir(core: State<'_, Arc<Core>>, path: Option<String>) {
+    let mut d = lock(&core.data);
+    d.covers_dir = path;
+    core.save(&d);
+}
+
+#[tauri::command(async)]
+fn save_settings(core: State<'_, Arc<Core>>, settings: serde_json::Value) {
+    let mut d = lock(&core.data);
+    d.settings = settings;
+    core.save(&d);
+}
+
+#[tauri::command(async)]
+fn patch_game(core: State<'_, Arc<Core>>, path: String, patch: serde_json::Value) -> Option<Game> {
+    let mut d = lock(&core.data);
+    let g = d.games.iter_mut().find(|g| g.path == path)?;
+    if let Some(v) = patch.get("favorite").and_then(|v| v.as_bool()) {
+        g.favorite = v;
+    }
+    if let Some(v) = patch.get("finished").and_then(|v| v.as_bool()) {
+        g.finished = v;
+    }
+    if let Some(v) = patch.get("plays").and_then(|v| v.as_u64()) {
+        g.plays = v as u32;
+    }
+    if let Some(v) = patch.get("exe") {
+        g.exe = v.as_str().map(|s| s.to_string());
+    }
+    let out = g.clone();
+    core.save(&d);
+    Some(out)
+}
+
+#[tauri::command(async)]
+fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> Result<Game, String> {
+    let copied = match &src {
+        Some(src) => {
+            let ext = Path::new(src).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into());
+            let dest = core.dir.join("covers").join(format!("{:016x}.{ext}", fnv(&path)));
+            fs::copy(src, &dest).map_err(|e| format!("Couldn't copy the cover: {e}"))?;
+            Some(dest.to_string_lossy().into_owned())
+        }
+        None => None,
+    };
+    // Read from the disk before taking the lock.
+    let found = match copied {
+        Some(_) => None,
+        None => {
+            let dir = lock(&core.data).covers_dir.clone();
+            Some((library::covers_index(dir.as_deref()), library::probe(Path::new(&path)).cover))
+        }
+    };
+    let mut d = lock(&core.data);
+    let g = d.games.iter_mut().find(|g| g.path == path).ok_or("That game is no longer on the shelf.")?;
+    match copied {
+        Some(c) => {
+            g.cover = Some(c);
+            g.cover_user = true;
+        }
+        None => {
+            let (covers, auto) = found.unwrap_or_default();
+            g.cover_user = false;
+            g.auto_cover = auto;
+            g.cover = covers.get(&g.name.to_lowercase()).cloned().or_else(|| g.auto_cover.clone());
+        }
+    }
+    g.cover_v = now_ms() as u64;
+    let out = g.clone();
+    core.save(&d);
+    Ok(out)
+}
+
+#[tauri::command(async)]
+fn hide_game(core: State<'_, Arc<Core>>, path: String, hidden: bool) -> Snapshot {
+    {
+        let mut d = lock(&core.data);
+        d.hidden.retain(|p| key(p) != key(&path));
+        if hidden {
+            d.hidden.push(path);
+        }
+        core.save(&d);
+    }
+    snapshot(&core)
+}
+
+#[derive(Serialize)]
+struct Played {
+    game: Game,
+    launched: bool,
+    exe: Option<String>,
+}
+
+#[tauri::command(async)]
+fn play(core: State<'_, Arc<Core>>, path: String) -> Result<Played, String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(MOVED.into());
+    }
+    let chosen = lock(&core.data).games.iter().find(|g| g.path == path).and_then(|g| g.exe.clone());
+    let exe = chosen.map(PathBuf::from).filter(|p| p.is_file()).or_else(|| library::find_exe(&dir));
+    let launched = match &exe {
+        Some(exe) => {
+            library::launch(exe)?;
+            true
+        }
+        None => {
+            explorer(&dir, false);
+            false
+        }
+    };
+    let mut d = lock(&core.data);
+    let g = d.games.iter_mut().find(|g| g.path == path).ok_or("That game is no longer on the shelf.")?;
+    // Opening the folder because there was nothing to start isn't a play.
+    if launched {
+        g.plays += 1;
+        g.last_played = now_ms();
+    }
+    let game = g.clone();
+    core.save(&d);
+    Ok(Played { game, launched, exe: exe.map(|e| e.to_string_lossy().into_owned()) })
+}
+
+#[tauri::command(async)]
+fn open_path(path: String, select: bool) -> bool {
+    let p = PathBuf::from(&path);
+    if !(if select { p.exists() } else { p.is_dir() }) {
+        return false;
+    }
+    explorer(&p, select);
+    true
+}
+
+#[tauri::command(async)]
+fn is_folder(path: String) -> bool {
+    Path::new(&path).is_dir()
+}
+
+/// Open the game's "CG Set" folder if it has one.
+#[tauri::command(async)]
+fn open_cg(path: String) -> bool {
+    let Ok(rd) = fs::read_dir(&path) else { return false };
+    for e in rd.map_while(Result::ok) {
+        if e.file_name().to_string_lossy().eq_ignore_ascii_case(images::CG_SET_DIR) && e.path().is_dir() {
+            explorer(&e.path(), false);
+            return true;
+        }
+    }
+    false
+}
+
+/// A folder or exe dropped on Kura.exe or passed on the command line, or "--settings" from the
+/// suite's hub. The folder comes back as a full path.
+fn wanted(args: &[String], cwd: &Path) -> Option<String> {
+    let a = args.get(1)?;
+    if a == "--settings" {
+        return Some(a.clone());
+    }
+    let p = cwd.join(a);
+    p.exists().then(|| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn initial_arg() -> Option<String> {
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    if TAKEN.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    wanted(&args, &std::env::current_dir().unwrap_or_default())
+}
+
+// ------------------------------------------------------------------ image commands
+
+#[tauri::command(async)]
+fn open_images(app: AppHandle, core: State<'_, Arc<Core>>, path: String) -> Result<images::SetView, String> {
+    let id = core.next_set.fetch_add(1, Ordering::SeqCst);
+    let set = Arc::new(guarded(|| images::scan(Path::new(&path), id))?);
+    let view = set.view();
+    {
+        let mut open = lock(&core.images);
+        // Another game was asked for meanwhile: that one stays.
+        if core.next_set.load(Ordering::SeqCst) != id + 1 {
+            return Err("Another game was opened.".into());
+        }
+        *open = Some(set.clone());
+    }
+    {
+        let mut t = lock(&core.thumbs);
+        t.map.clear();
+        t.bytes = 0;
+    }
+    let core = core.inner().clone();
+    std::thread::spawn(move || {
+        let open = || lock(&core.images).as_ref().is_some_and(|s| s.id == id);
+        let sizes = set.read_sizes(open);
+        if open() {
+            let _ = app.emit("image-sizes", serde_json::json!({ "set": id, "sizes": sizes }));
+        }
+    });
+    Ok(view)
+}
+
+#[tauri::command]
+fn close_images(core: State<'_, Arc<Core>>) {
+    *lock(&core.images) = None;
+    let mut t = lock(&core.thumbs);
+    t.map.clear();
+    t.bytes = 0;
+}
+
+fn current_set(core: &Core, id: u64) -> Result<Arc<ImageSet>, String> {
+    lock(&core.images).clone().filter(|s| s.id == id).ok_or_else(|| "That game is no longer open.".to_string())
+}
+
+#[tauri::command(async)]
+fn save_image(core: State<'_, Arc<Core>>, set: u64, index: usize, dest: String) -> Result<String, String> {
+    let s = current_set(&core, set)?;
+    let e = s.entries.get(index).ok_or("No such image.")?;
+    let mut out = PathBuf::from(dest);
+    if !out.to_string_lossy().to_lowercase().ends_with(&e.out_ext) {
+        out = PathBuf::from(format!("{}{}", out.to_string_lossy(), e.out_ext));
+    }
+    fs::write(&out, guarded(|| s.read(e))?).map_err(|e| format!("Couldn't save: {e}"))?;
+    Ok(out.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+fn reveal_image(core: State<'_, Arc<Core>>, set: u64, index: usize) {
+    if let Ok(s) = current_set(&core, set) {
+        if let Some(e) = s.entries.get(index) {
+            explorer(&e.path, true);
+        }
+    }
+}
+
+#[tauri::command]
+fn export_images(
+    app: AppHandle,
+    core: State<'_, Arc<Core>>,
+    set: u64,
+    indices: Vec<usize>,
+    dir: String,
+    skip_small: bool,
+    open_after: bool,
+) -> Result<(), String> {
+    let s = current_set(&core, set)?;
+    let core = core.inner().clone();
+    core.export_cancel.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let out = PathBuf::from(&dir);
+        let total = indices.len();
+        let res = guarded(|| images::export(&s, &indices, &out, skip_small, &core.export_cancel, |done| {
+            let _ = app.emit("export-progress", serde_json::json!({ "done": done, "total": total }));
+        }));
+        let cancelled = core.export_cancel.load(Ordering::SeqCst);
+        match res {
+            Ok((written, failed)) => {
+                if open_after && written > 0 {
+                    explorer(&out, false);
+                }
+                let _ = app.emit("export-done", serde_json::json!({ "written": written, "failed": failed, "cancelled": cancelled, "dir": dir }));
+            }
+            Err(e) => {
+                let _ = app.emit("export-done", serde_json::json!({ "error": e, "dir": dir }));
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_export(core: State<'_, Arc<Core>>) {
+    core.export_cancel.store(true, Ordering::SeqCst);
+}
+
+// ------------------------------------------------------------------ kura:// protocol
+
+fn respond(responder: tauri::UriSchemeResponder, status: u16, mime: &str, body: Vec<u8>) {
+    let r = http::Response::builder()
+        .status(status)
+        .header("Content-Type", mime)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", if status == 200 { "max-age=31536000, immutable" } else { "no-store" })
+        .body(body)
+        .unwrap();
+    responder.respond(r);
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query(q: Option<&str>, key: &str) -> Option<String> {
+    q?.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        (k == key).then(|| percent_decode(v))
+    })
+}
+
+fn serve(core: &Core, path: &str, q: Option<&str>) -> Result<(&'static str, Vec<u8>), String> {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    match parts.as_slice() {
+        ["cover"] => {
+            let p = query(q, "p").ok_or("no path")?;
+            let version = lock(&core.data).games.iter().find(|g| g.cover.as_deref() == Some(p.as_str())).map(|g| g.cover_v);
+            Ok(("image/jpeg", library::cover_bytes(&core.dir, Path::new(&p), version.ok_or("unknown cover")?)?))
+        }
+        ["full", set, idx] => {
+            let s = current_set(core, set.parse().map_err(|_| "bad set")?)?;
+            let e = s.entries.get(idx.parse::<usize>().map_err(|_| "bad index")?).ok_or("no such image")?;
+            let b = s.read(e)?;
+            Ok((images::mime(&b), b))
+        }
+        ["thumb", set, idx] => {
+            let id: u64 = set.parse().map_err(|_| "bad set")?;
+            let i: u32 = idx.parse().map_err(|_| "bad index")?;
+            let size: u32 = query(q, "s").and_then(|s| s.parse().ok()).unwrap_or(256).clamp(64, 1024);
+            if let Some(hit) = lock(&core.thumbs).map.get(&(id, i, size)) {
+                return Ok((images::mime(hit), hit.as_ref().clone()));
+            }
+            let s = current_set(core, id)?;
+            let e = s.entries.get(i as usize).ok_or("no such image")?;
+            let bytes = Arc::new(images::thumb(&s, e, size)?);
+            let mut t = lock(&core.thumbs);
+            if t.bytes > 256 << 20 {
+                t.map.clear();
+                t.bytes = 0;
+            }
+            t.bytes += bytes.len();
+            t.map.insert((id, i, size), bytes.clone());
+            Ok((images::mime(&bytes), bytes.as_ref().clone()))
+        }
+        _ => Err("not found".into()),
+    }
+}
+
+// ------------------------------------------------------------------ setup commands
+
+#[derive(Serialize)]
+struct SetupInfo {
+    mode: setup::Mode,
+    version: &'static str,
+    existing: bool,
+    desktop: bool,
+    theme: Option<String>,
+    dir: String,
+}
+
+#[tauri::command]
+fn setup_info(mode: State<setup::Mode>) -> SetupInfo {
+    let existing = setup::existing();
+    let data = fs::read(data_dir().join("kura.json")).ok().and_then(|b| serde_json::from_slice::<Data>(&b).ok()).unwrap_or_default();
+    let theme = data.settings.get("theme").and_then(|t| t.as_str()).map(String::from);
+    SetupInfo { mode: *mode, version: env!("CARGO_PKG_VERSION"), existing, desktop: !existing || setup::has_desktop_link(), theme, dir: setup::dir().display().to_string() }
+}
+
+/// `tick`: a desktop shortcut when installing, forgetting the shelf when removing.
+#[tauri::command(async)]
+fn setup_run(mode: State<setup::Mode>, tick: bool) -> Result<(), String> {
+    match *mode {
+        setup::Mode::Install => setup::install(tick),
+        setup::Mode::Uninstall => {
+            setup::uninstall(tick);
+            Ok(())
+        }
+        _ => Err("This copy isn't a setup.".into()),
+    }
+}
+
+#[tauri::command]
+fn setup_launch(app: AppHandle) -> Result<(), String> {
+    setup::launch()?;
+    app.exit(0);
+    Ok(())
+}
+
+/// The page shows the window once it has painted; this is the fallback.
+fn show_soon(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+        }
+    });
+}
+
+fn setup_window(mode: setup::Mode) {
+    tauri::Builder::default()
+        .manage(mode)
+        .invoke_handler(tauri::generate_handler![setup_info, setup_run, setup_launch])
+        .setup(move |app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("setup.html".into()))
+                .title(if mode == setup::Mode::Uninstall { "Uninstall Kura" } else { "Kura Setup" })
+                .inner_size(860.0, 540.0)
+                .resizable(false)
+                .maximizable(false)
+                .decorations(false)
+                .shadow(true)
+                .center()
+                .visible(false)
+                .background_color(Color(18, 14, 18, 255))
+                .data_directory(std::env::temp_dir().join("kura-setup-webview"))
+                .build()?;
+            show_soon(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Kura's setup couldn't start")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                setup::sweep();
+            }
+        });
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let mode = setup::mode(&args, &std::env::current_exe().unwrap_or_default());
+    if mode != setup::Mode::App {
+        setup::only_windows_dlls();
+    }
+    if !webview2::ensure("Kura", mode == setup::Mode::Silent) {
+        std::process::exit(1);
+    }
+    match mode {
+        setup::Mode::App => {}
+        setup::Mode::Silent => std::process::exit(setup::install(setup::has_desktop_link()).is_err() as i32),
+        _ => return setup_window(mode),
+    }
+    let core = Arc::new(Core::load());
+    let proto = core.clone();
+    let mut builder = tauri::Builder::default();
+    if test_data().is_none() {
+        // Must come first: a second start brings the open window forward instead.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            if let Some(arg) = wanted(&argv, Path::new(&cwd)) {
+                let _ = app.emit("open-arg", arg);
+            }
+        }));
+        // Size and place only. Full screen belongs to an open picture, the page shows the window
+        // itself, and a state saved by 0.2 would bring Windows' own frame back.
+        builder = builder.plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build());
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .setup({
+            let core = core.clone();
+            move |app| {
+                let _ = core.app.set(app.handle().clone());
+                // The theme's own ground, seen for a moment while the window grows.
+                let ground = lock(&core.data).settings.get("ground").and_then(|g| g.as_str()).and_then(|g| g.parse::<Color>().ok());
+                let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                    .title("Kura")
+                    .inner_size(1280.0, 820.0)
+                    .min_inner_size(760.0, 480.0)
+                    .decorations(false)
+                    .shadow(true)
+                    .center()
+                    .visible(false)
+                    .background_color(ground.unwrap_or(Color(18, 14, 18, 255)));
+                if let Some(d) = test_data() {
+                    window = window.data_directory(d.join("webview"));
+                }
+                window.build()?;
+                show_soon(app.handle());
+                Ok(())
+            }
+        })
+        .manage(core)
+        .register_asynchronous_uri_scheme_protocol("kura", move |_ctx, request, responder| {
+            let core = proto.clone();
+            let path = request.uri().path().to_string();
+            let q = request.uri().query().map(|s| s.to_string());
+            let jobs = core.jobs.clone();
+            jobs.push(Box::new(move |run| {
+                if !run {
+                    return respond(responder, 503, "text/plain", b"busy".to_vec());
+                }
+                match guarded(|| serve(&core, &path, q.as_deref())) {
+                    Ok((mime, body)) => respond(responder, 200, mime, body),
+                    Err(e) => respond(responder, 404, "text/plain", e.into_bytes()),
+                }
+            }));
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_state,
+            rescan,
+            add_library,
+            remove_library,
+            rename_library,
+            set_covers_dir,
+            save_settings,
+            patch_game,
+            set_cover,
+            hide_game,
+            play,
+            open_path,
+            open_cg,
+            is_folder,
+            initial_arg,
+            open_images,
+            close_images,
+            save_image,
+            reveal_image,
+            export_images,
+            cancel_export
+        ])
+        .run(tauri::generate_context!())
+        .expect("Kura couldn't start");
+}

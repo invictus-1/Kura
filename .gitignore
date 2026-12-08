@@ -1,0 +1,10 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+dist/
+/Kura.exe
+# Someone's own shelf
+/kura-import.json
+/_covers/
+/shelf-check.png
+/.claude/

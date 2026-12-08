@@ -1,0 +1,42 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600&family=Zen+Kaku+Gothic+New:wght@500&display=swap">
+<style>
+  body { margin: 0; background: var(--surface); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--surface); }
+  .cover svg { position: absolute; inset: 0; }
+  .beni { fill: var(--beni); } .ruri { fill: var(--ruri); } .kin { fill: var(--kin); } .ink { fill: var(--ink); } .empty { fill: var(--line); }
+  .tile { rx: var(--radius-md); }
+  .text { position: absolute; left: var(--space-8); bottom: var(--space-6); width: 440px; }
+  .name { margin: 0; color: var(--ink); font: 600 120px/0.9 var(--font-display); letter-spacing: -0.02em; }
+  .tag { margin: var(--space-4) 0 0; color: var(--ink-muted); font: 500 14px/20px var(--font-sans); }
+</style>
+</head>
+<body>
+<div class="cover">
+  <!--
+    blocks: beni 252x192 (2x2 covers) · ink 252x90 bleeding off the top · ruri 120x90 · kin 120x90 bleeding off the right
+    arrangement: the shelf itself, a flush grid of 4:3 covers at a space-3 gap, one game picked out two-wide and two-tall
+    pattern: tiles cut by radius-md, some merged two-wide like the components, because Kura is a grid of covers ("the picture is the content"); empty tiles are line
+    scales: tile 120x90 (4:3, the cover ratio), gap space-3 (12px), corners radius-md (10px), text inset space-8 / space-6
+  -->
+  <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+    <rect class="tile ink" x="492" y="-30" width="252" height="90"/>
+    <rect class="tile empty" x="756" y="-30" width="120" height="90"/>
+    <rect class="tile empty" x="888" y="-30" width="120" height="90"/>
+    <rect class="tile empty" x="492" y="72" width="120" height="90"/>
+    <rect class="tile beni" x="624" y="72" width="252" height="192"/>
+    <rect class="tile kin" x="888" y="72" width="120" height="90"/>
+    <rect class="tile ruri" x="492" y="174" width="120" height="90"/>
+    <rect class="tile empty" x="888" y="174" width="120" height="90"/>
+  </svg>
+  <div class="text">
+    <p class="name">Kura</p>
+    <p class="tag">Every game you own, and every picture inside it.</p>
+  </div>
+</div>
+</body>
+</html>
