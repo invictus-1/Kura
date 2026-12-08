@@ -1,17 +1,17 @@
 <!doctype html>
-<!-- The picture for links to Kura, 1280 by 640: http://localhost:4180/dev/social.html -->
+<!-- The picture for links to Kura, 1280 by 640. GitHub trims 78 pixels off the top and bottom: http://localhost:4180/dev/social.html -->
 <html lang="en" data-theme="night">
 <meta charset="utf-8">
 <link rel="stylesheet" href="../ui/fonts.css"><link rel="stylesheet" href="../ui/tokens.css"><link rel="stylesheet" href="../ui/themes.css">
 <style>
 body { margin: 0; width: 1280px; height: 640px; overflow: hidden; position: relative; background: var(--surface); color: var(--ink); }
-#s { position: absolute; inset: 0 0 196px; background: var(--sky); overflow: hidden; }
-#s svg { position: absolute; right: -60px; bottom: 0; height: 104%; aspect-ratio: 1200 / 360; mask-image: linear-gradient(90deg, transparent 34%, #000 58%); }
-#t { position: absolute; left: 64px; top: 62px; }
+#s { position: absolute; inset: 0 0 240px; background: var(--sky); overflow: hidden; }
+#s svg { position: absolute; right: -60px; bottom: 0; height: 84%; aspect-ratio: 1200 / 360; mask-image: linear-gradient(90deg, transparent 34%, #000 58%), linear-gradient(transparent, #000 13%); mask-composite: intersect; }
+#t { position: absolute; left: 64px; top: 108px; }
 #t b { display: flex; align-items: baseline; gap: 26px; font: 600 122px/140px var(--font-display); }
 #t b span { color: var(--beni); }
 #t p { margin: 12px 0 0; width: 520px; font: 700 31px/44px var(--font-sans); }
-#p { position: absolute; inset: auto 0 0; height: 278px; padding: 0 54px 44px; display: flex; align-items: flex-end; gap: 17px; justify-content: center; background: linear-gradient(transparent calc(100% - 53px), var(--plank-e) 0 calc(100% - 51px), var(--plank-a) 0 calc(100% - 38px), var(--plank-b) 0, var(--plank-c)); }
+#p { position: absolute; inset: auto 0 0; height: 322px; padding: 0 54px 88px; display: flex; align-items: flex-end; gap: 17px; justify-content: center; background: linear-gradient(transparent calc(100% - 97px), var(--plank-e) 0 calc(100% - 95px), var(--plank-a) 0 calc(100% - 82px), var(--plank-b) 0, var(--plank-c)); }
 #p img { height: 180px; border-radius: 3px; box-shadow: 0 8px 18px #000b; }
 </style>
 <div id="s"></div>
