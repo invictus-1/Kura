@@ -8,7 +8,6 @@
 use mslnk::ShellLink;
 use serde::Serialize;
 use std::os::windows::ffi::OsStringExt;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +21,6 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Kura";
 const EXE: &str = "Kura.exe";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -172,15 +170,13 @@ pub fn sweep() {
     if !REMOVED.load(Ordering::SeqCst) {
         return;
     }
-    // The path goes in through an environment variable, so
-    // nothing in it is read as a command.
-    let script = format!("/d /c for /l %i in (1,1,60) do @(ping -n 2 127.0.0.1 >nul & del /f /q \"%KURA_DIR%\\{EXE}\" 2>nul & if not exist \"%KURA_DIR%\\{EXE}\" (rmdir \"%KURA_DIR%\" 2>nul & exit))");
-    let _ = Command::new(env("SystemRoot").join(r"System32\cmd.exe"))
-        .env("KURA_DIR", dir())
-        .raw_arg(script)
-        .current_dir(env("SystemRoot").join("System32"))
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    // A running exe can't be deleted, but it can be moved: into Windows' folder for temporary files,
+    // where Seikatsu or Windows' own cleaning takes it.
+    let exe = dir().join(EXE);
+    if std::fs::remove_file(&exe).is_err() {
+        let _ = std::fs::rename(&exe, std::env::temp_dir().join(format!("kura-uninstalled-{}.tmp", std::process::id())));
+    }
+    let _ = std::fs::remove_dir(dir());
 }
 
 /// The setup runs from the Downloads folder, where anything could lie beside it: DLLs only come from Windows.
