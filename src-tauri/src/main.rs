@@ -11,8 +11,12 @@
 
 mod images;
 mod library;
+mod problem_list;
+mod problems;
 mod setup;
+mod trouble;
 mod webview2;
+#[path = "packs.rs"]
 mod wolf;
 
 use std::{
@@ -31,6 +35,8 @@ use tauri::{http, window::Color, AppHandle, Emitter, Manager, State, WebviewUrl,
 
 use images::ImageSet;
 use library::{Game, Library};
+use problem_list::Problem;
+use problems::Detail;
 use tauri_plugin_window_state::StateFlags;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -50,7 +56,10 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Runs something that reads a game's files; a panic on a damaged one becomes an error.
 pub fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("A damaged file couldn't be read.".into()))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trouble::caught(f))).unwrap_or_else(|_| {
+        trouble::no_game();
+        Err("A damaged file couldn't be read.".into())
+    })
 }
 
 /// Windows treats paths that differ only in case as one.
@@ -117,6 +126,8 @@ pub struct Core {
     pub scan_again: AtomicBool,
     /// Set when kura.json is there but can't be read: nothing is written over it.
     pub read_only: bool,
+    /// What was wrong with kura.json, for the problem log, which opens later.
+    found: Option<(Problem, Detail)>,
     pub app: OnceLock<AppHandle>,
     pub export_cancel: AtomicBool,
     /// Libraries the last scan couldn't open. Asking here keeps a sleeping drive from holding up the window.
@@ -126,12 +137,13 @@ pub struct Core {
 pub const MOVED: &str = "This folder has moved, or its drive isn't connected.";
 
 /// KURA_DATA gives a test its own shelf.
-fn test_data() -> Option<PathBuf> {
+pub fn test_data() -> Option<PathBuf> {
     std::env::var_os("KURA_DATA").map(PathBuf::from)
 }
 
+/// A setup that keeps everything in one folder (KURA_TEST_DIR) never touches the real shelf either.
 pub fn data_dir() -> PathBuf {
-    test_data().unwrap_or_else(|| std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Kura"))
+    test_data().or_else(|| Some(setup::test_dir()?.join("data"))).unwrap_or_else(|| std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Kura"))
 }
 
 impl Core {
@@ -139,7 +151,7 @@ impl Core {
         let dir = data_dir();
         let _ = fs::create_dir_all(dir.join("covers"));
         let _ = fs::create_dir_all(dir.join("cache").join("covers"));
-        let (data, read_only) = read_data(&dir);
+        let (data, found) = read_data(&dir);
         Core {
             dir,
             data: Mutex::new(data),
@@ -149,7 +161,8 @@ impl Core {
             jobs: Jobs::new(),
             scanning: AtomicBool::new(false),
             scan_again: AtomicBool::new(false),
-            read_only,
+            read_only: matches!(found, Some((Problem::ShelfLocked, _))),
+            found,
             app: OnceLock::new(),
             export_cancel: AtomicBool::new(false),
             missing: Mutex::default(),
@@ -161,7 +174,10 @@ impl Core {
         let res = if self.read_only {
             Err("kura.json couldn't be read. Close what is using it and start Kura again.".to_string())
         } else {
-            self.write(data).map_err(|e| e.to_string())
+            self.write(data).map_err(|e| {
+                trouble::note(Problem::Save, &e);
+                e.to_string()
+            })
         };
         if let (Err(e), Some(app)) = (res, self.app.get()) {
             let _ = app.emit("save-failed", e);
@@ -195,30 +211,32 @@ fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
     }
 }
 
-/// The library, and whether kura.json must be left alone because it couldn't be read.
-fn read_data(dir: &Path) -> (Data, bool) {
+/// The library, and what was wrong with kura.json. After ShelfLocked it must be left alone.
+fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
     let file = dir.join("kura.json");
     let bak = dir.join("kura.json.bak");
     let parse = |p: &Path| fs::read(p).ok().and_then(|b| serde_json::from_slice::<Data>(&b).ok());
+    let last_good = || match parse(&bak) {
+        Some(d) => (d, Some((Problem::ShelfBack, Detail::None))),
+        None => (Data::default(), Some((Problem::ShelfEmpty, Detail::None))),
+    };
     match patiently(|| fs::read(&file)) {
         Ok(b) => {
             if let Ok(d) = serde_json::from_slice::<Data>(&b) {
                 // The last good one, kept for the day kura.json is damaged.
-                if !d.games.is_empty() {
-                    let tmp = dir.join("kura.json.bak.tmp");
-                    if fs::write(&tmp, &b).is_ok() {
-                        let _ = fs::rename(&tmp, &bak);
-                    }
-                }
-                return (d, false);
+                let tmp = dir.join("kura.json.bak.tmp");
+                let copied = if d.games.is_empty() { Ok(()) } else { fs::write(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak)) };
+                return (d, copied.err().map(|e| (Problem::ShelfCopy, Detail::from(&e))));
             }
-            let kept = fs::copy(&file, dir.join(format!("kura-damaged-{}.json", now_ms() as u64))).is_ok();
-            (parse(&bak).unwrap_or_default(), !kept)
+            match fs::copy(&file, dir.join(format!("kura-damaged-{}.json", now_ms() as u64))) {
+                Ok(_) => last_good(),
+                Err(e) => (last_good().0, Some((Problem::ShelfLocked, Detail::from(&e)))),
+            }
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            (parse(&bak).unwrap_or_default(), false)
-        }
-        Err(_) => (parse(&bak).unwrap_or_default(), true),
+        // The first start.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !bak.exists() => (Data::default(), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => last_good(),
+        Err(e) => (last_good().0, Some((Problem::ShelfLocked, Detail::from(&e)))),
     }
 }
 
@@ -250,7 +268,9 @@ pub fn explorer(path: &Path, select: bool) {
     let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
     // Quoted by hand: Explorer splits an unquoted path at its commas.
     let arg = if select { format!("/select,\"{p}\"") } else { format!("\"{p}\"") };
-    let _ = std::process::Command::new(windows.join("explorer.exe")).raw_arg(arg).spawn();
+    if let Err(e) = trouble::quietly(|| std::process::Command::new(windows.join("explorer.exe")).raw_arg(arg).creation_flags(trouble::ITS_OWN_BOXES).spawn()) {
+        trouble::note(Problem::Folder, &e);
+    }
 }
 
 // ------------------------------------------------------------------ snapshot
@@ -311,10 +331,8 @@ fn rescan(app: AppHandle, core: State<'_, Arc<Core>>) {
     let core = core.inner().clone();
     std::thread::spawn(move || loop {
         while core.scan_again.swap(false, Ordering::SeqCst) {
-            let _ = guarded(|| {
-                library::scan_all(&core);
-                Ok(())
-            });
+            // Looking into a game is guarded in there. A crash outside of that is Kura's own.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| library::scan_all(&core)));
         }
         core.scanning.store(false, Ordering::SeqCst);
         let _ = app.emit("library", snapshot(&core));
@@ -406,7 +424,10 @@ fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> R
         Some(src) => {
             let ext = Path::new(src).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into());
             let dest = core.dir.join("covers").join(format!("{:016x}.{ext}", fnv(&path)));
-            fs::copy(src, &dest).map_err(|e| format!("Couldn't copy the cover: {e}"))?;
+            fs::copy(src, &dest).map_err(|e| {
+                trouble::no_copy(&e);
+                format!("Couldn't copy the cover: {e}")
+            })?;
             Some(dest.to_string_lossy().into_owned())
         }
         None => None,
@@ -589,7 +610,10 @@ fn save_image(core: State<'_, Arc<Core>>, set: u64, index: usize, dest: String) 
     if !out.to_string_lossy().to_lowercase().ends_with(&e.out_ext) {
         out = PathBuf::from(format!("{}{}", out.to_string_lossy(), e.out_ext));
     }
-    fs::write(&out, guarded(|| s.read(e))?).map_err(|e| format!("Couldn't save: {e}"))?;
+    fs::write(&out, guarded(|| s.read_noted(e))?).map_err(|e| {
+        trouble::no_copy(&e);
+        format!("Couldn't save: {e}")
+    })?;
     Ok(out.to_string_lossy().into_owned())
 }
 
@@ -691,7 +715,7 @@ fn serve(core: &Core, path: &str, q: Option<&str>) -> Result<(&'static str, Vec<
         ["full", set, idx] => {
             let s = current_set(core, set.parse().map_err(|_| "bad set")?)?;
             let e = s.entries.get(idx.parse::<usize>().map_err(|_| "bad index")?).ok_or("no such image")?;
-            let b = s.read(e)?;
+            let b = s.read_noted(e)?;
             Ok((images::mime(&b), b))
         }
         ["thumb", set, idx] => {
@@ -738,14 +762,12 @@ fn setup_info(mode: State<setup::Mode>) -> SetupInfo {
 }
 
 /// `tick`: a desktop shortcut when installing, forgetting the shelf when removing.
+/// Says what had to stay, or nothing.
 #[tauri::command(async)]
-fn setup_run(mode: State<setup::Mode>, tick: bool) -> Result<(), String> {
+fn setup_run(mode: State<setup::Mode>, tick: bool) -> Result<String, String> {
     match *mode {
-        setup::Mode::Install => setup::install(tick),
-        setup::Mode::Uninstall => {
-            setup::uninstall(tick);
-            Ok(())
-        }
+        setup::Mode::Install => setup::install(tick).map(|()| String::new()),
+        setup::Mode::Uninstall => setup::uninstall(tick),
         _ => Err("This copy isn't a setup.".into()),
     }
 }
@@ -834,6 +856,12 @@ fn main() {
         .setup({
             let core = core.clone();
             move |app| {
+                // First, and only in the one copy that stays open.
+                trouble::start();
+                trouble::no_boxes();
+                if let Some((problem, detail)) = core.found {
+                    trouble::note(problem, detail);
+                }
                 let _ = core.app.set(app.handle().clone());
                 // The theme's own ground, seen for a moment while the window grows.
                 let ground = lock(&core.data).settings.get("ground").and_then(|g| g.as_str()).and_then(|g| g.parse::<Color>().ok());
@@ -849,7 +877,10 @@ fn main() {
                 if let Some(d) = test_data() {
                     window = window.data_directory(d.join("webview"));
                 }
-                window.build()?;
+                let window = window.build()?;
+                if let Ok(hwnd) = window.hwnd() {
+                    trouble::at_sign_out(hwnd.0);
+                }
                 show_soon(app.handle());
                 Ok(())
             }
@@ -891,8 +922,70 @@ fn main() {
             save_image,
             reveal_image,
             export_images,
-            cancel_export
+            cancel_export,
+            trouble::problem_log,
+            trouble::clear_problems,
+            trouble::record_problems,
+            trouble::ended_badly,
+            trouble::page_problem
         ])
-        .run(tauri::generate_context!())
-        .expect("Kura couldn't start");
+        .build(tauri::generate_context!())
+        .expect("Kura couldn't start")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                problems::finish();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is on the shelf and what the problem log hears, however the file was found.
+    #[test]
+    fn a_damaged_shelf_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("kura-shelf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let good = |name: &str| format!(r#"{{"games":[{{"path":"D:\\\\{name}","name":"{name}","plays":3}}]}}"#);
+        let look = || {
+            let (d, found) = read_data(&dir);
+            (d.games.first().map(|g| g.name.clone()).unwrap_or_default(), found.map(|f| f.0))
+        };
+        let put = |file: &str, text: &str| fs::write(dir.join(file), text).unwrap();
+        let kept = || fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("kura-damaged-")).count();
+        // The first start says nothing, and neither does a shelf as it should be.
+        assert_eq!(look(), (String::new(), None));
+        put("kura.json", &good("Paper Golem"));
+        assert_eq!(look(), ("Paper Golem".into(), None));
+        // The copy can't be written: a folder is in its way. The shelf is fine all the same.
+        fs::remove_file(dir.join("kura.json.bak")).unwrap();
+        fs::create_dir(dir.join("kura.json.bak")).unwrap();
+        assert_eq!(look(), ("Paper Golem".into(), Some(Problem::ShelfCopy)));
+        fs::remove_dir(dir.join("kura.json.bak")).unwrap();
+        assert_eq!(look(), ("Paper Golem".into(), None));
+        // Damaged, cut to nothing, or gone: the copy from the last start.
+        for bad in [Some("{ Paper Golem"), Some(""), None] {
+            match bad {
+                Some(bad) => put("kura.json", bad),
+                None => fs::remove_file(dir.join("kura.json")).unwrap(),
+            }
+            assert_eq!(look(), ("Paper Golem".into(), Some(Problem::ShelfBack)), "{bad:?}");
+        }
+        assert!(kept() > 0);
+        // The copy is damaged as well.
+        put("kura.json", "x");
+        put("kura.json.bak", "x");
+        assert_eq!(look(), (String::new(), Some(Problem::ShelfEmpty)));
+        // It's there, but another program holds it.
+        put("kura.json", &good("Paper Golem"));
+        put("kura.json.bak", &good("Older"));
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("kura.json")).unwrap();
+        let (d, found) = read_data(&dir);
+        assert_eq!((d.games[0].name.as_str(), found), ("Older", Some((Problem::ShelfLocked, Detail::System(32)))));
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

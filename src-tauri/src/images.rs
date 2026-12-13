@@ -6,7 +6,7 @@
 // - RPG Maker MV (.rpgmvp) and MZ (.png_): a 16-byte "RPGMV" header, then a PNG whose first
 //   16 bytes are XOR'd with the game's key. Those 16 bytes are always the PNG signature and the
 //   start of the IHDR chunk, so they can be put back without knowing the key.
-// - WOLF RPG (.wolf): encrypted DxLib archives, read in place by wolf.rs.
+// - WOLF RPG (.wolf): encrypted DxLib archives, read in place by packs.rs.
 // - Plain PNG, JPEG, BMP, WebP and GIF files lying in the game's folders.
 
 use std::{
@@ -24,7 +24,7 @@ use std::{
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::{guarded, lock, time_ms, wolf};
+use crate::{guarded, lock, time_ms, trouble, wolf};
 
 /// No picture worth showing is bigger than this on disk.
 pub const MAX_PICTURE: u64 = 256 << 20;
@@ -183,6 +183,16 @@ impl ImageSet {
                 a.read(&a.files[file], None)
             }
         }
+    }
+
+    /// The same for a picture someone wants to see or save, so it's worth a line in the problem log if it can't be
+    /// read. Not if its drive is gone, which is nothing wrong with the game.
+    pub fn read_noted(&self, e: &Entry) -> Result<Vec<u8>, String> {
+        self.read(e).inspect_err(|_| {
+            if e.path.exists() {
+                trouble::no_game();
+            }
+        })
     }
 
     /// The first `n` bytes of the decrypted picture (fewer if it is shorter).
@@ -553,7 +563,10 @@ pub fn export(
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize),
 ) -> Result<(usize, usize), String> {
-    fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    fs::create_dir_all(dir).map_err(|e| {
+        trouble::no_copy(&e);
+        format!("Couldn't create {}: {e}", dir.display())
+    })?;
     let mut used = HashSet::new();
     let (mut written, mut failed) = (0, 0);
     for (i, idx) in indices.iter().enumerate() {
@@ -572,7 +585,7 @@ pub fn export(
             }
         }
         // One damaged picture doesn't end the export.
-        let Ok(data) = guarded(|| set.read(e)) else {
+        let Ok(data) = guarded(|| set.read_noted(e)) else {
             failed += 1;
             continue;
         };
@@ -589,7 +602,10 @@ pub fn export(
             k += 1;
         };
         if !there {
-            fs::write(&out, data).map_err(|e| format!("Couldn't write {}: {e}", out.display()))?;
+            fs::write(&out, data).map_err(|e| {
+                trouble::no_copy(&e);
+                format!("Couldn't write {}: {e}", out.display())
+            })?;
         }
         written += 1;
     }

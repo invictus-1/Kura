@@ -5,6 +5,7 @@
 //! installing copies that same file. Per user, no administrator. `--silent` shows no window
 //! (Seikatsu updates Kura that way).
 
+use crate::trouble::{quietly, raised};
 use mslnk::ShellLink;
 use serde::Serialize;
 use std::os::windows::ffi::OsStringExt;
@@ -47,7 +48,7 @@ fn env(name: &str) -> PathBuf {
 }
 
 /// KURA_TEST_DIR keeps everything (files, shortcuts) in one folder and leaves the registry alone.
-fn test_dir() -> Option<PathBuf> {
+pub fn test_dir() -> Option<PathBuf> {
     std::env::var_os("KURA_TEST_DIR").map(PathBuf::from)
 }
 
@@ -130,28 +131,106 @@ fn register(dir: &Path, exe: &Path) -> std::io::Result<()> {
     k.set_value("NoRepair", &1u32)
 }
 
-/// Removes Kura. The games are never touched, and the library stays unless `forget` is set.
-pub fn uninstall(forget: bool) {
-    close_open(&dir().join(EXE));
-    // Only what Kura itself keeps, by name.
-    let data = crate::data_dir();
+/// Every folder on the way to `file` is a real one, not a link to somewhere else.
+fn no_links(file: &Path) -> bool {
+    file.ancestors().skip(1).all(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
+}
+
+/// Removes the list of problems: its own three files and the folder, never whatever else is there. Run as
+/// administrator it doesn't go through a link, which anyone could have put there to lead it to a folder that isn't
+/// theirs. Says whether the list is gone.
+fn forget_problems(home: &Path, admin: bool) -> bool {
+    const FILES: [&str; 3] = ["problems.txt", "problems.tmp", "open.txt"];
+    let dir = home.join("Problems");
+    let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f)).is_err());
+    if admin && !no_links(&dir.join(FILES[0])) {
+        return gone();
+    }
+    // Another program may be reading one of them, so this is tried for a moment.
+    for wait in [0, 250, 250, 500] {
+        std::thread::sleep(Duration::from_millis(wait));
+        for f in FILES {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        if std::fs::remove_dir(&dir).is_ok() || !dir.exists() {
+            return true;
+        }
+    }
+    gone()
+}
+
+/// Empties Kura's data folder of the covers it made smaller, and of the shelf too if `shelf` is set. Only what Kura
+/// itself keeps, by name. As administrator nothing behind a link is touched. Says what had to stay.
+fn empty(data: &Path, shelf: bool, admin: bool) -> String {
+    if admin && data.exists() && !no_links(&data.join("kura.json")) {
+        return format!("{} leads to another folder through a link, so with administrator rights nothing in it was deleted. ", data.display());
+    }
     let _ = std::fs::remove_dir_all(data.join("cache"));
-    if forget {
-        let _ = std::fs::remove_dir_all(data.join("covers"));
-        for file in ["kura.json", "kura.json.bak", "kura.json.tmp", "kura.json.bak.tmp"] {
-            let _ = std::fs::remove_file(data.join(file));
+    if !shelf {
+        return String::new();
+    }
+    let ours = |name: &str| {
+        ["cache", "covers", "kura.json", "kura.json.bak", "kura.json.tmp", "kura.json.bak.tmp"].contains(&name) || (name.starts_with("kura-damaged-") && name.ends_with(".json"))
+    };
+    // None: the folder can't be looked into.
+    let mine = || -> Option<Vec<PathBuf>> {
+        match std::fs::read_dir(data) {
+            Ok(all) => Some(all.map_while(Result::ok).filter(|e| ours(&e.file_name().to_string_lossy())).map(|e| e.path()).collect()),
+            Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(Vec::new),
         }
-        for e in std::fs::read_dir(&data).into_iter().flatten().map_while(Result::ok) {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("kura-damaged-") && name.ends_with(".json") {
-                let _ = std::fs::remove_file(e.path());
+    };
+    for path in mine().unwrap_or_default() {
+        let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
+    }
+    // Before the folder goes: if it's a link, what is behind it can't be found afterwards.
+    let gone = mine().is_some_and(|m| m.is_empty());
+    remove_empty(data);
+    if gone {
+        return String::new();
+    }
+    format!("Some of your shelf couldn't be deleted. What is left of it is in {}. ", data.display())
+}
+
+/// Removes a folder with nothing in it. Windows would also remove a link to a full one.
+fn remove_empty(dir: &Path) {
+    if std::fs::read_dir(dir).is_ok_and(|mut all| all.next().is_none()) {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+/// Removes Kura. The games are never touched, and the library stays unless `forget` is set. The answer is what had to
+/// stay, to say at the end, or nothing.
+pub fn uninstall(forget: bool) -> Result<String, String> {
+    let admin = raised();
+    // Before anything is gone: what stays behind a link would have no uninstaller any more.
+    if admin && dir().exists() && !no_links(&dir().join(EXE)) {
+        return Err(format!("{} leads to another folder through a link, and with administrator rights nothing behind a link is deleted. Start this without those rights, or delete that folder yourself.", dir().display()));
+    }
+    close_open(&dir().join(EXE));
+    let mut left = String::new();
+    let home = crate::trouble::home();
+    if !forget_problems(&home, admin) {
+        left += &format!("The list of problems couldn't be deleted. It names no games, only what went wrong and when, and is in {}. ", home.join("Problems").display());
+    }
+    if !admin || no_links(&home.join("Problems")) {
+        remove_empty(&home);
+    }
+    left += &empty(&crate::data_dir(), forget, admin);
+    // The window's place and the browser part's own files.
+    if forget && test_dir().is_none() && crate::test_data().is_none() {
+        for base in ["APPDATA", "LOCALAPPDATA"] {
+            let own = env(base).join("dev.seikatsu.kura");
+            if !admin || no_links(&own) {
+                // A browser process may hold its files a moment longer.
+                for _ in 0..10 {
+                    if std::fs::remove_dir_all(&own).is_ok() || !own.exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
             }
-        }
-        let _ = std::fs::remove_dir(&data);
-        // The window's place and the browser part's own files.
-        if test_dir().is_none() && std::env::var_os("KURA_DATA").is_none() {
-            for base in ["APPDATA", "LOCALAPPDATA"] {
-                let _ = std::fs::remove_dir_all(env(base).join("dev.seikatsu.kura"));
+            if own.exists() {
+                left += &format!("Some of the window's own files couldn't be deleted. You can delete the folder {} yourself. ", own.display());
             }
         }
     }
@@ -161,6 +240,7 @@ pub fn uninstall(forget: bool) {
         let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(KEY);
     }
     REMOVED.store(true, Ordering::SeqCst);
+    Ok(left.trim_end().into())
 }
 
 static REMOVED: AtomicBool = AtomicBool::new(false);
@@ -185,7 +265,7 @@ pub fn only_windows_dlls() {
 }
 
 pub fn launch() -> Result<(), String> {
-    Command::new(dir().join(EXE)).current_dir(dir()).spawn().map(|_| ()).map_err(|e| format!("Couldn't open Kura. {e}"))
+    quietly(|| Command::new(dir().join(EXE)).current_dir(dir()).spawn()).map(|_| ()).map_err(|e| format!("Couldn't open Kura. {e}"))
 }
 
 /// Closes the installed copy if it is open, and waits a moment for it.
@@ -254,6 +334,66 @@ fn ask_to_close(ids: &[u32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_never_empties_another_folder() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("kura-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (data, other) = (root.join("data"), root.join("other"));
+        let link = |at: &Path, to: &Path| assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
+        let fill = |dir: &Path| {
+            for f in ["Problems/problems.txt", "Problems/open.txt", "kura.json", "kura.json.bak", "kura-damaged-1.json", "covers/x", "cache/covers/x"] {
+                fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+                fs::write(dir.join(f), "x").unwrap();
+            }
+        };
+        // As it is on every PC. The shelf stays, unless someone wants it gone.
+        fill(&data);
+        assert!(forget_problems(&data, true) && empty(&data, false, true).is_empty());
+        assert!(!data.join("Problems").exists() && !data.join("cache").exists() && data.join("kura.json").exists() && data.join("covers/x").exists());
+        assert!(empty(&data, true, true).is_empty() && !data.exists());
+        // The data folder is a link: an administrator's rights aren't used behind it, and that is said.
+        fill(&other);
+        fs::write(other.join("Problems/theirs.txt"), "x").unwrap();
+        fs::write(other.join("theirs.txt"), "x").unwrap();
+        link(&data, &other);
+        assert!(!forget_problems(&data, true) && empty(&data, true, true).contains("through a link"));
+        for f in ["Problems/problems.txt", "kura.json", "covers/x", "cache/covers/x"] {
+            assert!(other.join(f).exists(), "{f}");
+        }
+        // The same if the link is higher up.
+        link(&root.join("up"), &root);
+        assert!(!forget_problems(&root.join("up/other"), true) && empty(&root.join("up/other"), true, true).contains("through a link") && other.join("kura.json").exists());
+        // The person's own rights: Kura's things go, and nothing else.
+        assert!(forget_problems(&data, false) && empty(&data, true, false).is_empty());
+        assert!(!other.join("Problems/problems.txt").exists() && !other.join("kura.json").exists() && !other.join("covers").exists());
+        assert!(other.join("Problems/theirs.txt").exists() && other.join("theirs.txt").exists());
+        assert!(data.exists(), "someone's own link to a folder with other things in it stays");
+        // Something behind the link is in use. Then it isn't gone, and the link stays with it.
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::write(other.join("kura.json"), "x").unwrap();
+        let tight = fs::OpenOptions::new().read(true).share_mode(1).open(other.join("kura.json")).unwrap();
+        assert!(empty(&data, true, false).contains("couldn't be deleted") && data.join("kura.json").exists());
+        drop(tight);
+        // Folders inside are links: only the links go, or nothing.
+        fs::remove_dir(&data).unwrap();
+        fill(&other);
+        fs::create_dir_all(&data).unwrap();
+        for f in ["Problems", "covers", "cache"] {
+            link(&data.join(f), &other.join(f));
+        }
+        assert!(!forget_problems(&data, true) && empty(&data, true, true).is_empty());
+        for f in ["Problems/problems.txt", "covers/x", "cache/covers/x"] {
+            assert!(other.join(f).exists(), "{f}");
+        }
+        // Something in use stays, and that is said.
+        fill(&data);
+        let tight = fs::OpenOptions::new().read(true).share_mode(1).open(data.join("kura.json.bak")).unwrap();
+        assert!(empty(&data, true, false).contains("couldn't be deleted"));
+        drop(tight);
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn modes() {

@@ -48,6 +48,7 @@ Windows 10 or 11, 64-bit.
 - **Covers** come from a picture in the game's folder, from a covers folder you choose in Settings, or from one you set by hand.
 - **Game pictures** are off at first. Switch them on in Settings to view the artwork inside a game and save it. The game's own files are never changed. Works with RPG Maker MV and MZ, and WOLF RPG 2.01 to 3.14. WOLF RPG 3.31 and later and Pro v2 don't open yet. Use this for games you own. The artwork still belongs to the people who made it.
 - **Your shelf** is kept in `%APPDATA%\Kura`. Removing Kura keeps it, unless you tick the box. Your games are never touched.
+- **When something goes wrong**, Settings, then **Problems** lists what it was and what to try. It never names your games, folders or pictures, and it's never sent anywhere. The list is in `%LOCALAPPDATA%\Kura`, keeps 30 days, and goes when you remove Kura.
 
 | | |
 | --- | --- |
@@ -70,8 +71,8 @@ Kura is one of the apps in the 生活 Suite. [**Seikatsu**](https://github.com/i
 
 Needs Rust (stable, MSVC), Node and PowerShell 7. `npm install`, then `pwsh -File scripts/build.ps1` makes `dist/Kura-Setup-<version>.exe`. The setup and Kura are the same program: its file name decides which one opens.
 
-- `src-tauri/`: the Rust side (Tauri 2). `library.rs` finds and starts games, `images.rs` and `wolf.rs` read pictures, `setup.rs` is the installer
-- `ui/`: the window, in plain HTML, CSS and JavaScript. `themes.js` draws the scenes
+- `src-tauri/`: the Rust side (Tauri 2). `library.rs` finds and starts games, `images.rs` and `packs.rs` read pictures, `problems.rs` keeps the list of problems, `setup.rs` is the installer
+- `ui/`: the window, in plain HTML, CSS and JavaScript. `themes.js` draws the scenes, `pictures.js` shows the pictures inside a game
 - `design/`: the design system. `python scripts/tokens.py` checks every theme's contrast and writes `ui/tokens.css`
 - `dev/`: `python dev/serve.py` shows the window in a browser with made-up games, at http://localhost:4180/ui/index.html
 

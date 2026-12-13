@@ -24,7 +24,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.send_error(404)
         body = file.read_bytes()
         if url.path in ('/ui/index.html', '/ui/setup.html'):
-            body = body.replace(b'<script src="themes.js">', b'<script src="../dev/mock.js"></script><script src="themes.js">')
+            body = body.replace(b'<script src="', b'<script src="../dev/mock.js"></script><script src="', 1)
         self.send_response(200)
         self.send_header('Content-Type', TYPES.get(file.suffix, 'application/octet-stream'))
         self.send_header('Content-Length', str(len(body)))

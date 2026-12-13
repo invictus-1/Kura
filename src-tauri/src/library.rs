@@ -12,7 +12,7 @@ use std::{
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{fnv, images, key, lock, time_ms, Core};
+use crate::{fnv, guarded, images, key, lock, time_ms, trouble, Core};
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -227,9 +227,9 @@ pub fn scan_all(core: &Core) {
         }
     }
 
-    let mut games: Vec<Game> = found
+    let Ok(mut games): Result<Vec<Game>, String> = found
         .par_iter()
-        .map(|f| {
+        .map(|f| guarded(|| {
             let mut g = old_map.get(&key(&f.path)).map(|g| (*g).clone()).unwrap_or_else(|| Game {
                 path: f.path.clone(),
                 added: f.created,
@@ -252,9 +252,12 @@ pub fn scan_all(core: &Core) {
                 g.cover_v = c.as_ref().map(|c| time_ms(fs::metadata(c).and_then(|m| m.modified())) as u64).unwrap_or(0);
                 g.cover = c;
             }
-            g
-        })
-        .collect();
+            Ok(g)
+        }))
+        .collect()
+    else {
+        return; // one of them crashed it, and that is noted
+    };
 
     // Keep what we know about games that are gone for now (a drive not plugged in, a library removed):
     // their play counts come back when they do.
@@ -344,25 +347,43 @@ extern "system" {
 /// Starts a game. Windows itself starts what can't be spawned directly: games that ask for
 /// administrator rights, and shortcuts. No command line is built, so any folder name is fine.
 pub fn launch(exe: &Path) -> Result<(), String> {
+    use std::os::windows::{ffi::OsStrExt, process::CommandExt};
     let dir = exe.parent().unwrap_or(Path::new("."));
+    // No program at all, or for another kind of PC.
+    let damaged = |e: i32| matches!(e, 129 | 188..=202 | 216);
+    let sorry = || {
+        trouble::no_game();
+        Err(format!("{} can't run on this PC. It may be damaged.", exe.display()))
+    };
     let is_exe = exe.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"));
-    if is_exe && std::process::Command::new(exe).current_dir(dir).spawn().is_ok() {
-        return Ok(());
+    if is_exe {
+        match trouble::quietly(|| std::process::Command::new(exe).current_dir(dir).creation_flags(trouble::ITS_OWN_BOXES).spawn()) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.raw_os_error().is_some_and(damaged) => return sorry(),
+            Err(_) => {}
+        }
     }
-    use std::os::windows::ffi::OsStrExt;
     let wide = |s: &std::ffi::OsStr| -> Vec<u16> { s.encode_wide().chain([0]).collect() };
     let (file, folder) = (wide(exe.as_os_str()), wide(dir.as_os_str()));
-    let code = std::thread::spawn(move || unsafe {
+    let (code, why) = std::thread::spawn(move || unsafe {
         // Single-threaded, as the shell's own extensions expect.
         CoInitializeEx(std::ptr::null(), 2);
-        ShellExecuteW(0, std::ptr::null(), file.as_ptr(), std::ptr::null(), folder.as_ptr(), 1)
+        trouble::quietly(|| {
+            let code = ShellExecuteW(0, std::ptr::null(), file.as_ptr(), std::ptr::null(), folder.as_ptr(), 1);
+            (code, std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
+        })
     })
     .join()
-    .unwrap_or(0);
+    .unwrap_or((0, 0));
     match code {
         c if c > 32 => Ok(()),
+        // The same answer as for "no" at Windows' question, so the reason behind it decides.
+        5 if damaged(why) => sorry(),
         5 => Err(format!("{} wasn't started: Windows didn't allow it, or you said no.", exe.display())),
-        c => Err(format!("Couldn't start {} (Windows error {c}).", exe.display())),
+        c => {
+            trouble::no_game();
+            Err(format!("Couldn't start {} (Windows error {c}).", exe.display()))
+        }
     }
 }
 

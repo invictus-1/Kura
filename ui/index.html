@@ -29,8 +29,14 @@
 </div>
 <div id="peek" hidden></div>
 <div id="status" role="status" hidden><span id="status-left"></span><span id="status-right"></span></div>
+<div id="crashed" role="alert" hidden>
+  <p><b>Kura didn’t close properly last time.</b> What it knows about that is in Settings, under Problems.</p>
+  <div><button id="crashed-close" class="kr-btn">Dismiss</button><button id="crashed-show" class="kr-btn kr-btn--play">Show me</button></div>
+</div>
 <div id="layer"></div>
+<script src="problems.js"></script>
 <script src="themes.js"></script>
+<script src="pictures.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

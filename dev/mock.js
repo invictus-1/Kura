@@ -1,5 +1,5 @@
 // Stands in for Tauri while the page is open in a browser. Every game here is made up.
-// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id>
+// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id> &problems &crashed
 (() => {
   const ask = new URLSearchParams(location.search), day = 86400000, now = Date.now();
   const list = new XMLHttpRequest();
@@ -17,8 +17,17 @@
   const libs = [...new Set(games.map((g) => g.lib))].map((path) => ({ path, name: path.split('\\').pop(), missing: false }));
   const snap = () => ({ libraries: libs, games, covers_dir: null, scanning: false, settings: { home: true, theme: localStorage.getItem('theme') || 'night', lib: ask.get('lib') || 'home', view: ask.get('view') || 'grid', calm: ask.has('calm'), pics: ask.has('pics') } });
   const folders = ['pictures', 'titles1', 'characters'];
+  // ?problems: a list to look at. &admin: what it says as administrator.
+  const entry = (code, place, what, fix, detail = '', times = 1) => ({ when: '2026-12-13 12:15', version: '0.4.0', place, what, fix, code, detail, spot: 'main.rs 201', times });
+  const log = { on: true, kept: !ask.has('admin'), report: '', list: [] };
+  if (ask.has('problems')) {
+    log.list = [entry(10, 'Saving', 'Changes to your shelf couldn\'t be saved.', 'Check that the disk isn\'t full, and close other programs that may be using Kura\'s files, such as a backup.', 'Windows error 112', 2), entry(30, 'One of your games', 'It couldn\'t be started, or Kura couldn\'t read something in its folder.', 'Try it without Kura. If that fails too, its files may be damaged.')];
+    log.report = `Kura 0.4.0, Windows 10.0.26300\n${log.list.map((p) => `\n${p.when}  Kura 0.4.0\n${p.place}: ${p.what}\ncode ${p.code}, ${p.detail ? `${p.detail}, ` : ''}${p.spot}${p.times > 1 ? `, ${p.times} times` : ''}\n`).join('')}`;
+  }
   const answers = {
-    setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.3.0', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => null, setup_launch: () => null,
+    setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.3.0', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => ask.get('left') || '', setup_launch: () => null,
+    problem_log: () => log, clear_problems: () => { Object.assign(log, { list: [], report: '' }); return true; }, record_problems: ({ on }) => { Object.assign(log, { on, list: [], report: '' }); return true; },
+    ended_badly: () => ask.has('crashed'), page_problem: () => null,
     load_state: snap, initial_arg: () => ask.get('arg'), save_settings: () => null, rescan: () => null, close_images: () => null,
     patch_game: ({ path, patch }) => Object.assign(games.find((g) => g.path === path), patch),
     play: ({ path }) => { const g = games.find((x) => x.path === path); g.plays++; g.last_played = Date.now(); return { game: { ...g }, launched: true }; },

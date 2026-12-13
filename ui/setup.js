@@ -58,9 +58,9 @@
     say(removing ? 'Clearing the shelf' : 'Filling the shelf', removing ? 'One moment.' : 'This takes a second or two.');
     try {
       if (!removing && info.existing) await fill(false);
-      await Promise.all([call('setup_run', { tick: $('tick').checked }), fill(!removing)]);
+      const [left] = await Promise.all([call('setup_run', { tick: $('tick').checked }), fill(!removing)]);
       done = true;
-      if (removing) say('Kura is gone', 'Your games are still here.', 'Close');
+      if (removing) say(left ? 'Kura is uninstalled' : 'Kura is gone', left ? `Your games are still here. ${left}` : 'Your games are still here.', 'Close');
       else say('Kura is ready', info.existing ? 'Everything is back on the shelf.' : 'Open it and add the folder your games are in.', 'Open Kura');
     } catch (e) {
       await fill(removing || info.existing);
