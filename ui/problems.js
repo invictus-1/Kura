@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 invictus-1. Additional terms under section 7: see ADDITIONAL-TERMS.md
 
-// The problem log (src-tauri/src/problems.rs) in the window: the Problems page, the notice after a crash, and errors in
+// The problem log (src-tauri/src/problems.rs) in the window: the Problems page, the notices at a start, and errors in
 // the page itself. Those are noted as a line and a column of Kura's own code, never with their text.
 // Loaded before app.js, so errors there are noted too. What opens the page uses app.js's helpers.
 'use strict';
@@ -101,9 +101,25 @@ async function problemsDialog() {
   title.focus();
 }
 
-/** Said once after Kura ended without closing. */
-async function afterCrash() {
-  $('crashed-close').onclick = () => { $('crashed').hidden = true; $('canvas').focus(); };
+const SHELF_NEWS = {
+  back: ['Your shelf comes from an older copy.', 'Its file was damaged, empty or missing, so Kura went back to how it was at an earlier start. Check your libraries, favorites and play counts. A damaged file is kept in Kura’s folder.'],
+  empty: ['Your shelf starts empty.', 'Its file was damaged or missing, and there was no good copy. Your games aren’t touched: add your libraries again if they’re missing. Favorites and play counts start over. What was left of the old files is kept in Kura’s folder.'],
+  locked: ['Kura can’t save your shelf now.', 'It couldn’t read its file or the spare copy, so what you see may be old or empty, and what you change is lost. Another program may be using them. Close Kura and open it again in a while. If that doesn’t help, look at kura.json and kura.json.bak in Kura’s folder.'],
+};
+
+/** Said once at a start: that something happened to the shelf, and that Kura ended without closing. */
+async function startNotices() {
+  const ask = (what) => invoke(what).catch(() => null);
+  const [news, crashed] = await Promise.all([ask('shelf_news'), ask('ended_badly')]);
+  const close = (id) => () => { $(id).hidden = true; $('canvas').focus(); };
+  $('crashed-close').onclick = close('crashed');
   $('crashed-show').onclick = problemsDialog;
-  if (await invoke('ended_badly').catch(() => false)) $('crashed').hidden = false;
+  $('shelf-news-close').onclick = close('shelf-news');
+  if (!news) { $('crashed').hidden = !crashed; return; }
+  const [what, folder] = news;
+  $('shelf-news').dataset.what = what;
+  $('shelf-news').querySelector('p').replaceChildren(el('b', {}, SHELF_NEWS[what][0]), ` ${SHELF_NEWS[what][1]}`,
+    crashed ? ' Kura also didn’t close properly last time: see Settings, under Problems.' : '');
+  $('shelf-news-folder').onclick = () => invoke('open_path', { path: folder, select: false });
+  $('shelf-news').hidden = false;
 }

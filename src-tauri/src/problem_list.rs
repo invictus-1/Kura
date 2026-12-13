@@ -24,9 +24,9 @@ crate::problems! {
     Page = 3, "Kura's window", "Part of the window stopped working.", "Close Kura and open it again.";
 
     Save = 10, "Saving", "Changes to your shelf couldn't be saved.", "Check that the disk isn't full, and close other programs that may be using Kura's files, such as a backup.";
-    ShelfBack = 11, "Starting", "The file with your shelf was damaged or missing, so Kura went back to the last good copy.", "Check your libraries, favorites and play counts. A damaged file is kept in %APPDATA%\\Kura.";
-    ShelfEmpty = 12, "Starting", "The file with your shelf was damaged or missing, and no good copy could be read. The shelf started empty.", "Your games aren't touched. Before you add your libraries again, look in %APPDATA%\\Kura: a damaged file is kept there, and maybe an older copy.";
-    ShelfLocked = 13, "Starting", "The file with your shelf couldn't be read or copied, so nothing was saved until Kura was closed.", "Check that the disk isn't full, close what may be using the file, such as a backup, then start Kura again.";
+    ShelfBack = 11, "Starting", "The file with your shelf was damaged, empty or missing, so Kura went back to the last good copy.", "Check your libraries, favorites and play counts. A damaged file is kept in %APPDATA%\\Kura.";
+    ShelfEmpty = 12, "Starting", "The file with your shelf was damaged or missing, and no good copy could be read. The shelf started empty.", "Your games aren't touched. Add your libraries again. What was left of the old files is kept in %APPDATA%\\Kura.";
+    ShelfLocked = 13, "Starting", "The file with your shelf or its spare copy couldn't be read, so nothing was saved until Kura was closed.", "Close what may be using them, such as a backup, then start Kura again. If that doesn't help, look at kura.json and kura.json.bak in %APPDATA%\\Kura.";
     ShelfCopy = 14, "Starting", "The spare copy of your shelf couldn't be written. The shelf itself is fine.", "Check that the disk isn't full. If it stays, restart your PC.";
 
     Copy = 20, "Saving a picture", "A cover or another picture couldn't be copied.", "Check that the disk isn't full and that you may write to the folder.";

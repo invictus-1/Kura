@@ -1,5 +1,5 @@
 // Stands in for Tauri while the page is open in a browser. Every game here is made up.
-// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id> &problems &crashed
+// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id> &problems &crashed &shelf=<back|empty|locked>
 (() => {
   const ask = new URLSearchParams(location.search), day = 86400000, now = Date.now();
   const list = new XMLHttpRequest();
@@ -27,7 +27,7 @@
   const answers = {
     setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.3.0', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => ask.get('left') || '', setup_launch: () => null,
     problem_log: () => log, clear_problems: () => { Object.assign(log, { list: [], report: '' }); return true; }, record_problems: ({ on }) => { Object.assign(log, { on, list: [], report: '' }); return true; },
-    ended_badly: () => ask.has('crashed'), page_problem: () => null,
+    ended_badly: () => ask.has('crashed'), shelf_news: () => (ask.has('shelf') ? [ask.get('shelf'), 'C:\\Users\\you\\AppData\\Roaming\\Kura'] : null), page_problem: () => null,
     load_state: snap, initial_arg: () => ask.get('arg'), save_settings: () => null, rescan: () => null, close_images: () => null,
     patch_game: ({ path, patch }) => Object.assign(games.find((g) => g.path === path), patch),
     play: ({ path }) => { const g = games.find((x) => x.path === path); g.plays++; g.last_played = Date.now(); return { game: { ...g }, launched: true }; },

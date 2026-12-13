@@ -1023,7 +1023,11 @@ listen('library', (ev) => {
 });
 listen('tauri://drag-drop', (ev) => dropFolder(ev.payload || {}));
 
-listen('save-failed', (ev) => status(`Couldn’t save the shelf: ${ev.payload}`, 'bad'));
+listen('save-failed', (ev) => {
+  const news = $('shelf-news');
+  // It says the same already.
+  if (news.hidden || news.dataset.what !== 'locked') status(`Couldn’t save the shelf: ${ev.payload}`, 'bad');
+});
 
 /** What Kura was started with: a game folder, or --settings from the suite's hub. */
 function openArg(arg) {
@@ -1057,7 +1061,7 @@ $('w-close').onclick = () => win.close();
   renderShelf();
   await Promise.race([document.fonts.ready, new Promise((go) => setTimeout(go, 300))]);
   win.show().catch(() => {});
-  afterCrash();
+  startNotices();
   rescan();
   openArg(await invoke('initial_arg'));
 })();

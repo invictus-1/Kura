@@ -126,8 +126,9 @@ pub struct Core {
     pub scan_again: AtomicBool,
     /// Set when kura.json is there but can't be read: nothing is written over it.
     pub read_only: bool,
-    /// What was wrong with kura.json, for the problem log, which opens later.
+    /// What was wrong with kura.json, for the problem log, which opens later, and for the page.
     found: Option<(Problem, Detail)>,
+    told: AtomicBool,
     pub app: OnceLock<AppHandle>,
     pub export_cancel: AtomicBool,
     /// Libraries the last scan couldn't open. Asking here keeps a sleeping drive from holding up the window.
@@ -163,6 +164,7 @@ impl Core {
             scan_again: AtomicBool::new(false),
             read_only: matches!(found, Some((Problem::ShelfLocked, _))),
             found,
+            told: AtomicBool::new(false),
             app: OnceLock::new(),
             export_cancel: AtomicBool::new(false),
             missing: Mutex::default(),
@@ -172,7 +174,7 @@ impl Core {
     /// Write kura.json through a temporary file so a crash can never leave half a library.
     pub fn save(&self, data: &Data) {
         let res = if self.read_only {
-            Err("kura.json couldn't be read. Close what is using it and start Kura again.".to_string())
+            Err("it couldn't be read when Kura started. Close Kura and open it again.".to_string())
         } else {
             self.write(data).map_err(|e| {
                 trouble::note(Problem::Save, &e);
@@ -211,33 +213,62 @@ fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
     }
 }
 
-/// The library, and what was wrong with kura.json. After ShelfLocked it must be left alone.
+/// The library, and what was wrong with its files. After ShelfLocked they must be left alone.
+///
+/// Games never leave the shelf's file by themselves, also not with their library. So one without games, next to a
+/// spare copy, is a shelf that got lost. Whatever can't be used is moved aside, and nothing is ever written over it.
 fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
-    let file = dir.join("kura.json");
-    let bak = dir.join("kura.json.bak");
-    let parse = |p: &Path| fs::read(p).ok().and_then(|b| serde_json::from_slice::<Data>(&b).ok());
-    let last_good = || match parse(&bak) {
-        Some(d) => (d, Some((Problem::ShelfBack, Detail::None))),
-        None => (Data::default(), Some((Problem::ShelfEmpty, Detail::None))),
+    use std::io::ErrorKind::NotFound;
+    let (file, bak) = (dir.join("kura.json"), dir.join("kura.json.bak"));
+    // None: it's there, but damaged for good. An error: it's missing, or something is in the way for now.
+    let read = |p: &Path| match patiently(|| fs::read(p)) {
+        Ok(b) => Ok(serde_json::from_slice::<Data>(&b).ok().map(|d| (d, b))),
+        // A bad spot on the disk, or a folder with that name. Waiting doesn't help.
+        Err(e) if matches!(e.raw_os_error(), Some(23 | 1392)) || p.is_dir() => Ok(None),
+        Err(e) => Err(e),
     };
-    match patiently(|| fs::read(&file)) {
-        Ok(b) => {
-            if let Ok(d) = serde_json::from_slice::<Data>(&b) {
-                // The last good one, kept for the day kura.json is damaged.
-                let tmp = dir.join("kura.json.bak.tmp");
-                let copied = if d.games.is_empty() { Ok(()) } else { fs::write(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak)) };
-                return (d, copied.err().map(|e| (Problem::ShelfCopy, Detail::from(&e))));
-            }
-            match fs::copy(&file, dir.join(format!("kura-damaged-{}.json", now_ms() as u64))) {
-                Ok(_) => last_good(),
-                Err(e) => (last_good().0, Some((Problem::ShelfLocked, Detail::from(&e)))),
-            }
+    let aside = |p: &Path, name: &str| match patiently(|| fs::rename(p, dir.join(format!("{name}-{}.json", now_ms() as u64)))) {
+        Err(e) if e.kind() != NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let locked = |d: Data, e: std::io::Error| (d, Some((Problem::ShelfLocked, Detail::from(&e))));
+
+    // A folder on a drive or server that is away for now also looks as if there were no files.
+    let names = match fs::read_dir(dir).and_then(|all| all.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect::<std::io::Result<Vec<_>>>()) {
+        Ok(names) => names,
+        Err(e) => return locked(Data::default(), e),
+    };
+    let listed = |p: &Path| names.iter().any(|n| p.ends_with(n));
+    let (now, there) = match read(&file) {
+        Ok(Some((d, b))) if !d.games.is_empty() => {
+            // The last good one, kept for the day kura.json is damaged.
+            let tmp = dir.join("kura.json.bak.tmp");
+            let copied = fs::write(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak));
+            return (d, copied.err().map(|e| (Problem::ShelfCopy, Detail::from(&e))));
         }
-        // The first start.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !bak.exists() => (Data::default(), None),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => last_good(),
-        Err(e) => (last_good().0, Some((Problem::ShelfLocked, Detail::from(&e)))),
+        Ok(d) => (d.map(|d| d.0), true),
+        Err(e) if e.kind() == NotFound && !listed(&file) => (None, false),
+        Err(e) => return locked(read(&bak).ok().flatten().map(|d| d.0).unwrap_or_default(), e),
+    };
+    let (spare, found) = match read(&bak) {
+        Ok(Some((d, _))) if !d.games.is_empty() || now.is_none() => (Some(d), Problem::ShelfBack),
+        Ok(None) => match aside(&bak, "kura-damaged-copy") {
+            Ok(()) => (None, Problem::ShelfEmpty),
+            Err(e) => return locked(now.unwrap_or_default(), e),
+        },
+        Err(e) if e.kind() != NotFound || listed(&bak) => return locked(now.unwrap_or_default(), e),
+        // No copy: a shelf nothing was ever on, or the first start. Unless something was moved aside.
+        _ if now.is_some() || !(there || names.iter().any(|n| n.starts_with("kura-damaged-"))) => return (now.unwrap_or_default(), None),
+        _ => (None, Problem::ShelfEmpty),
+    };
+    // One without games is only in the way of a copy that has some. One that wasn't there a moment ago is from a Kura
+    // that is open already, and good.
+    if there && (now.is_none() || spare.is_some()) {
+        if let Err(e) = aside(&file, "kura-damaged") {
+            return locked(spare.unwrap_or_default(), e);
+        }
     }
+    (spare.or(now).unwrap_or_default(), Some((found, Detail::None)))
 }
 
 pub fn now_ms() -> f64 {
@@ -320,6 +351,18 @@ fn snapshot(core: &Core) -> Snapshot {
 #[tauri::command(async)]
 fn load_state(core: State<'_, Arc<Core>>) -> Snapshot {
     snapshot(&core)
+}
+
+/// What someone has to know about their shelf: "back", "empty" or "locked", and the folder it is in. Says it once.
+#[tauri::command]
+fn shelf_news(core: State<'_, Arc<Core>>) -> Option<(&'static str, String)> {
+    let news = match core.found?.0 {
+        Problem::ShelfBack => "back",
+        Problem::ShelfEmpty => "empty",
+        Problem::ShelfLocked => "locked",
+        _ => return None,
+    };
+    (!core.told.swap(true, Ordering::SeqCst)).then(|| (news, core.dir.display().to_string()))
 }
 
 #[tauri::command]
@@ -420,6 +463,9 @@ fn patch_game(core: State<'_, Arc<Core>>, path: String, patch: serde_json::Value
 
 #[tauri::command(async)]
 fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> Result<Game, String> {
+    if core.read_only {
+        return Err("Nothing can be saved now. Close Kura and open it again.".into()); // it would replace an earlier cover
+    }
     let copied = match &src {
         Some(src) => {
             let ext = Path::new(src).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into());
@@ -923,6 +969,7 @@ fn main() {
             reveal_image,
             export_images,
             cancel_export,
+            shelf_news,
             trouble::problem_log,
             trouble::clear_problems,
             trouble::record_problems,
@@ -942,50 +989,84 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// What is on the shelf and what the problem log hears, however the file was found.
+    /// What is on the shelf and what the problem log hears, however the files were found.
     #[test]
     fn a_damaged_shelf_is_noticed() {
+        use std::os::windows::fs::OpenOptionsExt;
         let dir = std::env::temp_dir().join(format!("kura-shelf-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
         let good = |name: &str| format!(r#"{{"games":[{{"path":"D:\\\\{name}","name":"{name}","plays":3}}]}}"#);
-        let look = || {
-            let (d, found) = read_data(&dir);
-            (d.games.first().map(|g| g.name.clone()).unwrap_or_default(), found.map(|f| f.0))
-        };
+        let name = |(d, found): (Data, Option<(Problem, Detail)>)| (d.games.first().map(|g| g.name.clone()).unwrap_or_default(), found);
         let put = |file: &str, text: &str| fs::write(dir.join(file), text).unwrap();
-        let kept = || fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("kura-damaged-")).count();
-        // The first start says nothing, and neither does a shelf as it should be.
+        let all = || fs::read_dir(&dir).unwrap().flatten().map(|e| e.path());
+        let kept = |text: &str| all().any(|p| p.to_string_lossy().contains("kura-damaged-") && fs::read_to_string(p).is_ok_and(|t| t == text));
+        let hold = |file: &str| fs::OpenOptions::new().read(true).share_mode(0).open(dir.join(file)).unwrap();
+        // Every case starts in a folder with nothing in it but these.
+        let fresh = |file: Option<&str>, bak: Option<&str>| {
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            for (name, text) in [("kura.json", file), ("kura.json.bak", bak)] {
+                if let Some(text) = text {
+                    put(name, text);
+                }
+            }
+        };
+        let (golem, older) = (good("Paper Golem"), good("Older"));
+        let (back, empty, held) = (Some((Problem::ShelfBack, Detail::None)), Some((Problem::ShelfEmpty, Detail::None)), Some((Problem::ShelfLocked, Detail::System(32))));
+        let look = || name(read_data(&dir));
+
+        // The folder is away, so the shelf may be fine.
+        assert!(matches!(look(), (n, Some((Problem::ShelfLocked, Detail::System(_)))) if n.is_empty()));
+        // The first start, a shelf nothing was put on yet, and one as it should be: nothing to say.
+        fresh(None, None);
         assert_eq!(look(), (String::new(), None));
-        put("kura.json", &good("Paper Golem"));
+        fresh(Some("{}"), None);
+        assert_eq!(look(), (String::new(), None));
+        fresh(Some(&golem), Some(&older));
         assert_eq!(look(), ("Paper Golem".into(), None));
+        assert_eq!(fs::read_to_string(dir.join("kura.json.bak")).unwrap(), golem);
+        assert_eq!(all().count(), 2);
         // The copy can't be written: a folder is in its way. The shelf is fine all the same.
         fs::remove_file(dir.join("kura.json.bak")).unwrap();
         fs::create_dir(dir.join("kura.json.bak")).unwrap();
-        assert_eq!(look(), ("Paper Golem".into(), Some(Problem::ShelfCopy)));
-        fs::remove_dir(dir.join("kura.json.bak")).unwrap();
-        assert_eq!(look(), ("Paper Golem".into(), None));
-        // Damaged, cut to nothing, or gone: the copy from the last start.
-        for bad in [Some("{ Paper Golem"), Some(""), None] {
-            match bad {
-                Some(bad) => put("kura.json", bad),
-                None => fs::remove_file(dir.join("kura.json")).unwrap(),
-            }
-            assert_eq!(look(), ("Paper Golem".into(), Some(Problem::ShelfBack)), "{bad:?}");
+        assert!(matches!(look(), (n, Some((Problem::ShelfCopy, _))) if n == "Paper Golem"));
+
+        // Damaged, cut to nothing, without any games, or gone: the copy, and again until something is saved.
+        for bad in [Some("{ Paper Golem"), Some(""), Some(r#"{"libraries":[]}"#), None] {
+            fresh(bad, Some(&older));
+            assert_eq!(look(), ("Older".into(), back), "{bad:?}");
+            assert!(bad.is_none_or(&kept), "{bad:?}");
+            assert_eq!(look(), ("Older".into(), back), "{bad:?}");
+            assert_eq!(fs::read_to_string(dir.join("kura.json.bak")).unwrap(), older);
         }
-        assert!(kept() > 0);
-        // The copy is damaged as well.
-        put("kura.json", "x");
-        put("kura.json.bak", "x");
-        assert_eq!(look(), (String::new(), Some(Problem::ShelfEmpty)));
-        // It's there, but another program holds it.
-        put("kura.json", &good("Paper Golem"));
-        put("kura.json.bak", &good("Older"));
-        use std::os::windows::fs::OpenOptionsExt;
-        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("kura.json")).unwrap();
-        let (d, found) = read_data(&dir);
-        assert_eq!((d.games[0].name.as_str(), found), ("Older", Some((Problem::ShelfLocked, Detail::System(32)))));
-        drop(held);
+        // The copy is no good either: empty, also until something is saved. What is left of both is kept for good.
+        for (bad, copy) in [(Some("x"), Some("left")), (None, Some("left")), (Some("x"), None)] {
+            fresh(bad, copy);
+            assert_eq!((look(), look()), ((String::new(), empty), (String::new(), empty)), "{bad:?} {copy:?}");
+            put("kura.json", &golem);
+            assert_eq!((look(), look()), (("Paper Golem".into(), None), ("Paper Golem".into(), None)));
+            assert!(bad.is_none_or(&kept) && copy.is_none_or(&kept), "{bad:?} {copy:?}");
+        }
+        // A folder has the file's name. It will tomorrow too, so it goes aside.
+        fresh(None, Some(&older));
+        fs::create_dir(dir.join("kura.json")).unwrap();
+        assert_eq!(look(), ("Older".into(), back));
+        assert!(!dir.join("kura.json").exists());
+
+        // Another program holds one of them. Nothing is moved or written, and once it lets go all is well.
+        fresh(Some(&golem), Some(&older));
+        let h = hold("kura.json");
+        assert_eq!(look(), ("Older".into(), held));
+        drop(h);
+        assert_eq!((look(), all().count()), (("Paper Golem".into(), None), 2));
+        for bad in [Some("x"), Some("{}"), None] {
+            fresh(bad, Some(&older));
+            let h = hold("kura.json.bak");
+            assert_eq!(look(), (String::new(), held), "{bad:?}");
+            drop(h);
+            assert!(!all().any(|p| p.to_string_lossy().contains("damaged")));
+            assert_eq!(look(), ("Older".into(), back), "{bad:?}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 }

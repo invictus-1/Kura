@@ -275,11 +275,12 @@ body.no-rail #rail { display: none; }
 #problems #problems-stuck { color: var(--danger); }
 #problems .row { align-items: center; }
 #problems-said { margin-right: auto; }
-#problems [hidden], #crashed[hidden] { display: none; }
-#crashed { position: fixed; z-index: 9; right: 24px; bottom: 24px; width: min(430px, calc(100vw - 48px)); padding: 16px 18px; border-radius: var(--radius-lg); background: var(--surface-overlay); box-shadow: var(--shadow-lg); color: var(--ink); font: 400 14px/21px var(--font-sans); }
-#crashed p { margin: 0 0 12px; }
-#crashed div { display: flex; justify-content: flex-end; gap: var(--space-2); }
+#problems [hidden], .notice[hidden], .notice [hidden] { display: none; }
+.notice { position: fixed; z-index: 9; right: 24px; bottom: 24px; width: min(430px, calc(100vw - 48px)); padding: 16px 18px; border-radius: var(--radius-lg); background: var(--surface-overlay); box-shadow: var(--shadow-lg); color: var(--ink); font: 400 14px/21px var(--font-sans); }
+.notice p { margin: 0 0 12px; }
+.notice div { display: flex; justify-content: flex-end; gap: var(--space-2); }
 body:has(#crashed:not([hidden])) #status { bottom: 170px; }
+body:has(#shelf-news:not([hidden])) #status { bottom: 240px; }
 
 .lightbox { position: absolute; inset: 0; background: var(--kura); overflow: hidden; cursor: grab; }
 .lightbox[data-bg="checker"] { background-color: var(--checker-a); background-image: conic-gradient(var(--checker-b) 25%, transparent 0 50%, var(--checker-b) 0 75%, transparent 0); background-size: 24px 24px; }
