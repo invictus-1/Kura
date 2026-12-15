@@ -20,6 +20,10 @@ async function openImages(path) {
   let view;
   try { view = await invoke('open_images', { path }); } catch (e) { return turn === opening && status(String(e), 'bad'); }
   if (turn !== opening) return; // another game was opened meanwhile
+  if (!S.set.pics) {
+    status();
+    return invoke('close_images');
+  }
   closeLayer();
   if (!view.entries.length) {
     // The set that was open is gone from memory too.
