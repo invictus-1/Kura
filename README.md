@@ -10,12 +10,12 @@ Free · No account · Nothing leaves your PC
 
 </div>
 
-Kura gives the games you bought outside Steam a home. Point it at the folder they are in, and they are on the shelf.
+Kura gives the games you bought outside Steam a home. Point it at the folder they are in, and they are on the shelf. [Install](#install) · [Build](#build)
 
 <img src="docs/kura.webp" width="100%" alt="Kura picking a game, changing themes, and showing games as spines on a shelf">
 
 - 🎮 **Every game on one shelf.** Kura finds the covers, starts the games, and counts your plays.
-- 🎲 **Can't decide?** "Pick for me" riffles through the shelf and stops at a game you haven't finished.
+- 🎲 **Can't decide?** "Pick for me" riffles through the shelf and gives unfinished games first pick.
 - 📚 **Boxes, spines or a list.** Covers keep their own shape, and spines take the colours of their cover.
 - 🖼️ **Made for RPG Maker fans.** Kura began as a way to look at the artwork inside RPG Maker and WOLF RPG games. That part is still here, switched off until you want it.
 - ⚡ **Quick.** The shelf is on screen in about half a second with 1,500 games on it.
