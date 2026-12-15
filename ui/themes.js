@@ -108,7 +108,7 @@ ${torch(766)}${torch(1034)}<circle cx="1140" cy="296" r="70" fill="url(#mk-c)"/>
 <rect y="300" width="1200" height="60" fill="url(#ac-f)" opacity=".7"/><g stroke="#7a4cff" stroke-width="1.200" opacity=".55">${times(31, (i) => `<path d="M${600 + (i - 15) * 40},300L${600 + (i - 15) * 130},360"/>`)}${[300, 306, 315, 328, 345].map((y) => `<path d="M0,${y}H1200"/>`).join('')}</g>
 <g font-family="DotGothic16, monospace" font-size="64" fill="none" stroke-width="2.400"><text x="656" y="78" stroke="#ff5fb0" stroke-width="9" opacity=".18">遊技場</text><text x="656" y="78" stroke="#ff8ac6" fill="#ff5fb033">遊技場</text></g><path d="M652,92H852" stroke="#45e2f2" stroke-width="3"/><path d="M652,92H852" stroke="#45e2f2" stroke-width="11" opacity=".2"/>
 ${pixels(IMP, 520, 60, 5, { '#': '#5b4aa8' })}${pixels(GHOUL, 430, 130, 4, { '#': '#3b3178' })}${pixels(GHOUL, 1060, 34, 4, { '#': '#4c8fa8' })}${pixels(IMP, 930, 46, 4, { '#': '#8a4a86' })}
-${cabinet(700, '#45e2f2', IMP, '#62f092')}${cabinet(820, '#ff5fb0', GHOUL, '#ffe45c')}${cabinet(940, '#ffe45c', IMP, '#ff5fb0')}${cabinet(1060, '#8d6bff', GHOUL, '#45e2f2')}${cabinet(1172, '#45e2f2', IMP, '#ff9166')}`;
+<g transform="translate(365 111) scale(.67)">${cabinet(700, '#45e2f2', IMP, '#62f092')}${cabinet(820, '#ff5fb0', GHOUL, '#ffe45c')}${cabinet(940, '#ffe45c', IMP, '#ff5fb0')}${cabinet(1060, '#8d6bff', GHOUL, '#45e2f2')}${cabinet(1172, '#45e2f2', IMP, '#ff9166')}</g>`;
     },
     quest() {
       const r = dice(5), S = 6, hill = (y, a, f, c) => `<path fill="${c}" d="M0,360${times(201, (i) => { const h = Math.round((y + Math.sin(i / f) * a + Math.sin(i / (f * 0.41)) * a * 0.4) / S) * S; return `V${h}H${(i + 1) * S}`; })}V360Z"/>`;
