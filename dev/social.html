@@ -10,12 +10,13 @@ body { margin: 0; width: 1280px; height: 640px; overflow: hidden; position: rela
 #t { position: absolute; left: 64px; top: 108px; }
 #t b { display: flex; align-items: baseline; gap: 26px; font: 600 122px/140px var(--font-display); }
 #t b span { color: var(--beni); }
+#mark { width: 88px; height: 88px; align-self: center; margin-left: 30px; }
 #t p { margin: 12px 0 0; width: 520px; font: 700 31px/44px var(--font-sans); }
 #p { position: absolute; inset: auto 0 0; height: 322px; padding: 0 54px 88px; display: flex; align-items: flex-end; gap: 17px; justify-content: center; background: linear-gradient(transparent calc(100% - 97px), var(--plank-e) 0 calc(100% - 95px), var(--plank-a) 0 calc(100% - 82px), var(--plank-b) 0, var(--plank-c)); }
 #p img { height: 180px; border-radius: 3px; box-shadow: 0 8px 18px #000b; }
 </style>
 <div id="s"></div>
-<div id="t"><b>Kura <span>蔵</span></b><p>A beautiful shelf for all your games</p></div>
+<div id="t"><b>Kura <span>蔵</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" id="mark" aria-hidden="true"><defs><linearGradient id="mark-tile" x2="0" y2="1"><stop stop-color="#ff96bc"/><stop offset="1" stop-color="#ea487e"/></linearGradient><linearGradient id="mark-shell" x2="0" y2="1"><stop stop-color="#422035"/><stop offset="1" stop-color="#150f1d"/></linearGradient></defs><rect x="0" y="0" width="64" height="64" rx="14" fill="url(#mark-tile)"/><rect x=".65" y=".65" width="62.7" height="62.7" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity=".24" stroke-width="1.3"/><rect x="11" y="7" width="42" height="50" rx="5" fill="url(#mark-shell)"/><rect x="16" y="12" width="32" height="28" rx="3" fill="#ffafcd"/><path fill="#160f28" d="M20 20H24V16H40V20H44V32H40V36H35V31H29V36H24V32H20Z"/><path d="M23 25H29M26 22V28" fill="none" stroke="#fff3d9" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38" cy="25" r="2.5" fill="#5decf5"/><rect x="17" y="45" width="30" height="12" rx="2" fill="#ffdb78"/><rect x="20" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="27" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="34" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="41" y="45" width="3" height="12" rx="1" fill="#160f28"/></svg></b><p>A beautiful shelf for all your games</p></div>
 <div id="p"></div>
 <script src="../ui/themes.js"></script>
 <script>

@@ -72,7 +72,7 @@ Line icons at 16px on a 24px grid, 1.5px stroke, round caps and joins, drawn in 
 
 ## Logo
 
-The mark is a storehouse: an `ink` roof over a `beni` wall with a `ruri` door and a `kin` latch, on a `surface` tile (`assets/Logos/kura-mark.svg`). Use `kura-glyph.svg`, the same shape in one ink, at 16 to 24px. The wordmark is "Kura" in `display`, optionally followed by 蔵 in `ink-muted`; use it large only on the welcome and the installer. See `assets/Logos/README.md` for clear space and grounds.
+The mark is a game cartridge on a pink tile, with gold pins (`assets/Logos/kura-mark.svg`). Use `kura-glyph.svg`, its small design, at 16 to 32px. The wordmark is "Kura" in `display`, optionally followed by 蔵 in `ink-muted`; use it large only on the welcome and the installer. See `assets/Logos/README.md` for clear space and grounds.
 
 ## Using the components
 

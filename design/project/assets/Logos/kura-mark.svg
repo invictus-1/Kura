@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Kura app icon: a storehouse on the suite's dark rounded tile.
-       tile surface · roof ink · wall beni · door recess surface · door ruri · latch kin (Kura night values) -->
-  <rect width="512" height="512" rx="112" fill="#191419"/>
-  <path d="M96 212 L256 112 L416 212" fill="none" stroke="#f4ecf1" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="128" y="236" width="256" height="172" rx="24" fill="#ff7aa8"/>
-  <path d="M188 408 V304 a20 20 0 0 1 20 -20 h96 a20 20 0 0 1 20 20 V408 Z" fill="#191419"/>
-  <path d="M212 408 V320 a12 12 0 0 1 12 -12 h64 a12 12 0 0 1 12 12 V408 Z" fill="#8fb0ff"/>
-  <circle cx="256" cy="360" r="12" fill="#e8c268"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512"><defs><linearGradient id="b" x2="0" y2="1"><stop stop-color="#ff96bc"/><stop offset="1" stop-color="#ea487e"/></linearGradient><linearGradient id="g" x2="0" y2="1"><stop stop-color="#422035"/><stop offset="1" stop-color="#150f1d"/></linearGradient><linearGradient id="m" x2="0" y2="1"><stop stop-color="#fff4ab"/><stop offset="1" stop-color="#eda337"/></linearGradient><linearGradient id="w" x2="0" y2="1"><stop stop-color="#ffda72"/><stop offset="1" stop-color="#ff739d"/></linearGradient></defs><rect x="0" y="0" width="64" height="64" rx="14" fill="url(#b)"/><rect x=".65" y=".65" width="62.7" height="62.7" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity=".24" stroke-width="1.3"/><rect x="11" y="7" width="42" height="50" rx="5" fill="url(#g)"/><rect x="16" y="12" width="32" height="28" rx="3" fill="#ffafcd"/><path fill="#160f28" d="M20 20H24V16H40V20H44V32H40V36H35V31H29V36H24V32H20Z"/><path d="M23 25H29M26 22V28" fill="none" stroke="#fff3d9" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38" cy="25" r="2.5" fill="#5decf5"/><rect x="17" y="45" width="30" height="12" rx="2" fill="#ffdb78"/><rect x="20" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="27" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="34" y="45" width="3" height="12" rx="1" fill="#160f28"/><rect x="41" y="45" width="3" height="12" rx="1" fill="#160f28"/></svg>
