@@ -105,7 +105,9 @@ function thumbEl(e, pos) {
 
 function renderImages() {
   const im = S.img, canvas = $('canvas');
+  const current = im.list[im.cursor];
   im.list = imageList();
+  if (current) im.cursor = im.list.indexOf(current);
   if (S.grid) { S.grid.destroy(); S.grid = null; }
   if (!im.list.length) {
     $('page').replaceChildren(el('div', { class: 'empty' }, el('p', {}, im.q ? `No images match “${im.q}”` : 'No images in this folder')));
@@ -113,6 +115,7 @@ function renderImages() {
     canvas.scrollTop = 0;
     S.grid = new VGrid(canvas, { min: S.set.thumb, gap: 8, pad: 16, stretch: true, height: (w) => w, render: thumbEl });
     S.grid.set(im.list);
+    if (im.cursor >= 0) S.grid.reveal(im.cursor);
   }
   status();
 }
@@ -220,7 +223,10 @@ function lightbox(pos) {
   const closed = () => {
     T.window.getCurrentWindow().setFullscreen(false);
     fitter.disconnect();
-    if (S.img === im && S.grid) { S.grid.reveal(pos); markThumbs(); }
+    if (S.img === im && S.grid) {
+      if (im.sortLater) { im.sortLater = false; renderImages(); }
+      else { S.grid.reveal(pos); markThumbs(); }
+    }
     $('canvas').focus();
   };
   const zoomAt = (nz, cx, cy) => { nz = Math.max(0.05, Math.min(16, nz)); x = cx - ((cx - x) / z) * nz; y = cy - ((cy - y) / z) * nz; z = nz; fit = false; place(); };
@@ -313,7 +319,12 @@ window.__TAURI__.event.listen('image-sizes', (ev) => {
   early = ev.payload;
   if (!S.img || S.img.id !== ev.payload.set) return;
   S.img.sizes = ev.payload.sizes;
-  if (S.set.isort === 'dims') return renderImages();
+  if (S.set.isort === 'dims') {
+    // Keep Save and Copy on the picture in front of us until the viewer closes.
+    if ($('layer').querySelector('.lightbox')) S.img.sortLater = true;
+    else renderImages();
+    return;
+  }
   if (S.grid) S.grid.each((e, node) => { const d = node.querySelector('.dims'); if (d) d.textContent = dimsOf(e); });
 });
 window.__TAURI__.event.listen('export-progress', (ev) => { if (S.exporting) progress('Exporting CG set', ev.payload.done, ev.payload.total); });
