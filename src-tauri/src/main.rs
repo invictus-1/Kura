@@ -239,8 +239,10 @@ fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
         Err(e) => return locked(Data::default(), e),
     };
     let listed = |p: &Path| names.iter().any(|n| p.ends_with(n));
+    // A missing path gets an empty string from serde. No game can be matched to that on a rescan.
+    let has_games = |d: &Data| d.games.iter().any(|g| !g.path.is_empty());
     let (now, there) = match read(&file) {
-        Ok(Some((d, b))) if !d.games.is_empty() => {
+        Ok(Some((d, b))) if has_games(&d) => {
             // The last good one, kept for the day kura.json is damaged.
             let tmp = dir.join("kura.json.bak.tmp");
             let copied = fs::write(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak));
@@ -251,7 +253,7 @@ fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
         Err(e) => return locked(read(&bak).ok().flatten().map(|d| d.0).unwrap_or_default(), e),
     };
     let (spare, found) = match read(&bak) {
-        Ok(Some((d, _))) if !d.games.is_empty() || now.is_none() => (Some(d), Problem::ShelfBack),
+        Ok(Some((d, _))) if has_games(&d) || (now.is_none() && d.games.is_empty()) => (Some(d), Problem::ShelfBack),
         Ok(None) => match aside(&bak, "kura-damaged-copy") {
             Ok(()) => (None, Problem::ShelfEmpty),
             Err(e) => return locked(now.unwrap_or_default(), e),
@@ -988,6 +990,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_records_cannot_replace_the_last_good_copy() {
+        let dir = std::env::temp_dir().join(format!("kura-blank-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let good = r#"{"games":[{"path":"D:\\Paper Lily","plays":12,"favorite":true}]}"#;
+        let bad = r#"{"games":[{}]}"#;
+        fs::write(dir.join("kura.json"), bad).unwrap();
+        fs::write(dir.join("kura.json.bak"), good).unwrap();
+        let (data, news) = read_data(&dir);
+        assert_eq!(fs::read_to_string(dir.join("kura.json.bak")).unwrap(), good);
+        assert!(matches!(news, Some((Problem::ShelfBack, _))));
+        assert!(data.games[0].favorite && data.games[0].plays == 12);
+        assert!(fs::read_dir(dir).unwrap().flatten().any(|e| fs::read_to_string(e.path()).unwrap() == bad));
+    }
 
     /// What is on the shelf and what the problem log hears, however the files were found.
     #[test]
