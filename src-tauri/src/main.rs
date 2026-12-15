@@ -654,11 +654,23 @@ fn current_set(core: &Core, id: u64) -> Result<Arc<ImageSet>, String> {
 fn save_image(core: State<'_, Arc<Core>>, set: u64, index: usize, dest: String) -> Result<String, String> {
     let s = current_set(&core, set)?;
     let e = s.entries.get(index).ok_or("No such image.")?;
+    save_picture(dest, &e.out_ext, &guarded(|| s.read_noted(e))?)
+}
+
+fn save_picture(dest: String, ext: &str, data: &[u8]) -> Result<String, String> {
     let mut out = PathBuf::from(dest);
-    if !out.to_string_lossy().to_lowercase().ends_with(&e.out_ext) {
-        out = PathBuf::from(format!("{}{}", out.to_string_lossy(), e.out_ext));
-    }
-    fs::write(&out, guarded(|| s.read_noted(e))?).map_err(|e| {
+    let result = if out.to_string_lossy().to_lowercase().ends_with(ext) {
+        fs::write(&out, data)
+    } else {
+        // The save dialog never asked about replacing this other name.
+        use std::io::Write;
+        out = PathBuf::from(format!("{}{}", out.to_string_lossy(), ext));
+        fs::File::create_new(&out).and_then(|mut f| f.write_all(data))
+    };
+    result.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            return format!("{} is already there. Choose another name.", out.display());
+        }
         trouble::no_copy(&e);
         format!("Couldn't save: {e}")
     })?;
@@ -990,6 +1002,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adding_an_extension_cannot_replace_a_different_file() {
+        let dir = std::env::temp_dir().join(format!("kura-picture-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        let original = b"watercolour";
+        fs::write(path("Dawn.jpg.png"), original).unwrap();
+        let saved = save_picture(path("Dawn.jpg"), ".png", b"copy");
+        assert_eq!(fs::read(path("Dawn.jpg.png")).unwrap(), original);
+        assert!(saved.is_err());
+        assert_eq!(save_picture(path("New"), ".png", b"copy").unwrap(), path("New.png"));
+        assert_eq!(save_picture(path("Sky.PNG"), ".png", b"copy").unwrap(), path("Sky.PNG"));
+    }
 
     #[test]
     fn blank_records_cannot_replace_the_last_good_copy() {
