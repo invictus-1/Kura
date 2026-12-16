@@ -223,6 +223,16 @@ body.no-rail #rail { display: none; }
 .scrim { position: absolute; inset: 0; display: grid; place-items: center; background: #00000099; }
 .dialog { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-overlay); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: var(--space-3); }
 .dialog h2 { margin: 0; font: 700 18px/26px var(--font-sans); }
+.dialog.shelf-choice { width: min(680px, calc(100vw - 40px)); gap: 8px; max-height: calc(100vh - 24px); }
+.shelf-choice input { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 10px; font: inherit; }
+.shelf-choice > button { align-self: center; }
+.shelf-versions { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.shelf-versions section { min-width: 0; display: grid; gap: 4px; }
+.shelf-versions h3 { margin: 0; font-size: 15px; }
+.shelf-versions small { color: var(--ink-muted); }
+.shelf-versions ul { margin: 0; list-style: none; padding: 0 6px 0 0; overflow: auto; height: clamp(76px, 23vh, 220px); }
+.shelf-versions li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; overflow-wrap: anywhere; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.shelf-versions li small { flex: none; }
 .dialog p { margin: 0; color: var(--ink-muted); overflow-wrap: anywhere; }
 .dialog label { display: flex; align-items: center; gap: var(--space-2); }
 .dialog input[type="checkbox"], .dialog input[type="radio"] { accent-color: var(--ruri); width: 15px; height: 15px; margin: 0; }

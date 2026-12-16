@@ -968,6 +968,7 @@ addEventListener('keydown', (e) => {
 }, true);
 
 addEventListener('keydown', (e) => {
+  if (choosingShelf) return;
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
   const layer = $('layer').childElementCount > 0;
   if (e.key === 'Escape') {
@@ -1021,7 +1022,7 @@ listen('library', (ev) => {
   renderShelf();
   $('canvas').scrollTop = top;
 });
-listen('tauri://drag-drop', (ev) => dropFolder(ev.payload || {}));
+listen('tauri://drag-drop', (ev) => { if (!choosingShelf) dropFolder(ev.payload || {}); });
 
 listen('save-failed', (ev) => {
   const news = $('shelf-news');
@@ -1035,14 +1036,72 @@ function openArg(arg) {
   else if (arg && S.set.pics) openImages(arg);
   else if (arg) status('Looking inside games is switched off.', '', { label: 'Switch it on', fn: () => { setPics(true); openImages(arg); } });
 }
-listen('open-arg', (ev) => openArg(ev.payload));
+listen('open-arg', (ev) => { if (!choosingShelf) openArg(ev.payload); });
 
 const win = T.window.getCurrentWindow();
 $('w-min').onclick = () => win.minimize();
 $('w-max').onclick = () => win.toggleMaximize();
 $('w-close').onclick = () => win.close();
 
+// No scan, default settings write or launch request until the person decides.
+let choosingShelf = false;
+function compareShelves(options) {
+  choosingShelf = true;
+  return new Promise((resolve) => {
+    const note = el('p', { role: 'alert' });
+    const search = el('input', { type: 'search', class: 'kr-input', placeholder: 'Find a game in both shelves', 'aria-label': 'Find a game in both shelves' });
+    let busy = false;
+    const cancel = el('button', { class: 'kr-btn', onclick: () => { if (!busy) win.close(); } }, 'Close without choosing');
+    async function choose(older) {
+      if (busy) return;
+      busy = true;
+      for (const button of box.querySelectorAll('button')) button.disabled = true;
+      try {
+        await invoke('choose_shelf', { older });
+        choosingShelf = false;
+        closeLayer();
+        resolve();
+      } catch (e) {
+        note.textContent = String(e);
+        for (const button of box.querySelectorAll('button')) button.disabled = false;
+        busy = false;
+      }
+    }
+    const refresh = [];
+    function card({ games, missing }, index) {
+      const heading = index ? 'Spare copy' : 'Current shelf';
+      const list = el('ul', { tabindex: 0, 'aria-label': heading });
+      const count = el('small');
+      refresh.push(() => {
+        const q = search.value.trim().toLowerCase();
+        const found = q ? games.filter(([name]) => name.toLowerCase().includes(q)) : games;
+        count.textContent = found.length > 100 ? 'First 100 of ' + fmt(found.length) + ' matches' : plural(found.length, 'match', 'matches');
+        list.replaceChildren(...found.slice(0, 100).map(([name, favorite, plays]) =>
+          el('li', {}, (favorite ? '★ ' : '') + name, el('small', {}, plural(plays, 'play')))));
+        list.scrollTop = 0;
+      });
+      return el('section', {}, el('h3', {}, heading),
+        el('p', {}, plural(games.length, 'game'), ' · ', plural(games.filter(g => g[1]).length, 'favorite')),
+        el('small', {}, missing ? plural(missing, 'entry', 'entries') + ' without a folder' : 'All entries have folders'),
+        list, count, el('button', { class: 'kr-btn', onclick: () => choose(!!index) }, index ? 'Use spare copy' : 'Use current shelf'));
+    }
+    const box = el('div', { class: 'dialog shelf-choice', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'choice-heading' },
+      el('h2', { id: 'choice-heading' }, 'Which shelf should Kura open?'),
+      el('p', {}, 'Some game entries have no folder. Kura keeps both original files and opens the games with folders from the shelf you choose.'),
+      search, el('div', { class: 'shelf-versions' }, options.map(card)), note, cancel);
+    search.oninput = () => refresh.forEach(update => update());
+    search.oninput();
+    showLayer(el('div', { class: 'scrim' }, box));
+    search.focus();
+  });
+}
+
 (async function start() {
+  const options = await invoke('shelf_options');
+  if (options) {
+    win.show().catch(() => {});
+    await compareShelves(options);
+  }
   const snap = await invoke('load_state');
   Object.assign(S.set, snap.settings || {});
   // Kura 0.2 had no home page, and its shelves are now part of it.

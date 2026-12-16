@@ -117,6 +117,7 @@ pub struct ThumbCache {
 pub struct Core {
     pub dir: PathBuf,
     pub data: Mutex<Data>,
+    candidates: Mutex<Option<Candidates>>,
     pub images: Mutex<Option<Arc<ImageSet>>>,
     pub next_set: AtomicU64,
     pub thumbs: Mutex<ThumbCache>,
@@ -152,10 +153,12 @@ impl Core {
         let dir = data_dir();
         let _ = fs::create_dir_all(dir.join("covers"));
         let _ = fs::create_dir_all(dir.join("cache").join("covers"));
-        let (data, found) = read_data(&dir);
+        let mut candidates = None;
+        let (data, found) = read_start(&dir, &mut candidates);
         Core {
             dir,
             data: Mutex::new(data),
+            candidates: Mutex::new(candidates),
             images: Mutex::new(None),
             next_set: AtomicU64::new(now_ms() as u64),
             thumbs: Mutex::new(ThumbCache::default()),
@@ -173,7 +176,7 @@ impl Core {
 
     /// Write kura.json through a temporary file so a crash can never leave half a library.
     pub fn save(&self, data: &Data) {
-        let res = if self.read_only {
+        let res = if self.read_only || lock(&self.candidates).is_some() {
             Err("it couldn't be read when Kura started. Close Kura and open it again.".to_string())
         } else {
             self.write(data).map_err(|e| {
@@ -217,7 +220,79 @@ fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
 ///
 /// Games never leave the shelf's file by themselves, also not with their library. So one without games, next to a
 /// spare copy, is a shelf that got lost. Whatever can't be used is moved aside, and nothing is ever written over it.
+type Candidates = [Vec<u8>; 2];
+
+/// Never update the spare until we know this is a healthy shelf. Keep both
+/// exact inputs, including fields this version might not understand.
+#[cfg(test)]
 fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
+    read_start(dir, &mut None)
+}
+
+#[derive(Serialize)]
+struct ShelfPreview {
+    missing: usize,
+    games: Vec<(String, bool, u32)>,
+}
+
+fn preview(bytes: &[u8]) -> Option<ShelfPreview> {
+    let data: Data = serde_json::from_slice(bytes).ok()?;
+    let total = data.games.len();
+    let games: Vec<_> = data.games.into_iter().filter(|g| !g.path.trim().is_empty()).map(|g| {
+        (if g.name.is_empty() { g.path } else { g.name }, g.favorite, g.plays)
+    }).collect();
+    Some(ShelfPreview { missing: total - games.len(), games })
+}
+
+#[tauri::command(async)]
+fn shelf_options(core: State<'_, Arc<Core>>) -> Option<[ShelfPreview; 2]> {
+    let guard = lock(&core.candidates);
+    let [current, spare] = guard.as_ref()?;
+    Some([preview(current)?, preview(spare)?])
+}
+
+fn write_new(path: &Path, raw: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = fs::File::options().create_new(true).write(true).open(path)?;
+    out.write_all(raw)?;
+    out.sync_all()
+}
+
+fn choose(dir: &Path, versions: &Candidates, older: bool) -> std::io::Result<Data> {
+    let main = dir.join("kura.json");
+    let backup = dir.join("kura.json.bak");
+    let unchanged = || -> std::io::Result<()> {
+        if fs::read(&main)? != versions[0] || fs::read(&backup)? != versions[1] {
+            return Err(std::io::Error::other("a shelf changed while you were choosing"));
+        }
+        Ok(())
+    };
+    unchanged()?;
+    let mut chosen: Data = serde_json::from_slice(&versions[older as usize])?;
+    chosen.games.retain(|g| !g.path.trim().is_empty());
+    if chosen.games.is_empty() { return Err(std::io::Error::other("no usable games")); }
+    // Preserve the unchosen shelf as well, even after the next startup copy.
+    let when = now_ms() as u64;
+    write_new(&dir.join(format!("kura-damaged-{when}.json")), &versions[0])?;
+    write_new(&dir.join(format!("kura-damaged-copy-{when}.json")), &versions[1])?;
+    let tmp = dir.join(format!("kura-choice-{when}.tmp"));
+    write_new(&tmp, &serde_json::to_vec(&chosen)?)?;
+    unchanged()?;
+    fs::rename(tmp, main)?;
+    Ok(chosen)
+}
+
+#[tauri::command(async)]
+fn choose_shelf(core: State<'_, Arc<Core>>, older: bool) -> Result<(), String> {
+    let mut data = lock(&core.data);
+    let mut guard = lock(&core.candidates);
+    let versions = guard.as_ref().ok_or("There is no pending shelf choice.")?;
+    *data = choose(&core.dir, versions, older).map_err(|e| format!("Couldn’t save your choice ({e}). Close Kura and try again."))?;
+    *guard = None;
+    Ok(())
+}
+
+fn read_start(dir: &Path, choices: &mut Option<Candidates>) -> (Data, Option<(Problem, Detail)>) {
     use std::io::ErrorKind::NotFound;
     let (file, bak) = (dir.join("kura.json"), dir.join("kura.json.bak"));
     // None: it's there, but damaged for good. An error: it's missing, or something is in the way for now.
@@ -240,12 +315,23 @@ fn read_data(dir: &Path) -> (Data, Option<(Problem, Detail)>) {
     };
     let listed = |p: &Path| names.iter().any(|n| p.ends_with(n));
     // A missing path gets an empty string from serde. No game can be matched to that on a rescan.
-    let has_games = |d: &Data| d.games.iter().any(|g| !g.path.is_empty());
+    let has_games = |d: &Data| d.games.iter().any(|g| !g.path.trim().is_empty());
     let (now, there) = match read(&file) {
         Ok(Some((d, b))) if has_games(&d) => {
+            if d.games.iter().any(|g| g.path.trim().is_empty()) {
+                match read(&bak) {
+                    Ok(Some((other, raw))) if has_games(&other) && raw != b => {
+                        *choices = Some([b, raw]);
+                        return (Data::default(), None);
+                    }
+                    Err(e) if e.kind() != NotFound || listed(&bak) => return locked(d, e),
+                    // With no usable alternative leave the spare untouched.
+                    _ => return (d, None),
+                }
+            }
             // The last good one, kept for the day kura.json is damaged.
-            let tmp = dir.join("kura.json.bak.tmp");
-            let copied = fs::write(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak));
+            let tmp = dir.join(format!("kura-{}-{}.bak.tmp", std::process::id(), now_ms() as u64));
+            let copied = write_new(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak));
             return (d, copied.err().map(|e| (Problem::ShelfCopy, Detail::from(&e))));
         }
         Ok(d) => (d.map(|d| d.0), true),
@@ -369,6 +455,7 @@ fn shelf_news(core: State<'_, Arc<Core>>) -> Option<(&'static str, String)> {
 
 #[tauri::command]
 fn rescan(app: AppHandle, core: State<'_, Arc<Core>>) {
+    if lock(&core.candidates).is_some() { return; }
     core.scan_again.store(true, Ordering::SeqCst);
     if core.scanning.swap(true, Ordering::SeqCst) {
         return;
@@ -465,7 +552,7 @@ fn patch_game(core: State<'_, Arc<Core>>, path: String, patch: serde_json::Value
 
 #[tauri::command(async)]
 fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> Result<Game, String> {
-    if core.read_only {
+    if core.read_only || lock(&core.candidates).is_some() {
         return Err("Nothing can be saved now. Close Kura and open it again.".into()); // it would replace an earlier cover
     }
     let copied = match &src {
@@ -1016,6 +1103,8 @@ fn main() {
             export_images,
             cancel_export,
             shelf_news,
+            shelf_options,
+            choose_shelf,
             trouble::problem_log,
             trouble::clear_problems,
             trouble::record_problems,
@@ -1047,6 +1136,35 @@ mod tests {
         assert!(saved.is_err());
         assert_eq!(save_picture(path("New"), ".png", b"copy").unwrap(), path("New.png"));
         assert_eq!(save_picture(path("Sky.PNG"), ".png", b"copy").unwrap(), path("Sky.PNG"));
+    }
+
+    #[test]
+    fn mixed_shelves_keep_both_versions() {
+        let current = br#"{"games":[{"path":"new","name":"Latest","favorite":true},{},{"path":" "}]}"#;
+        let spare = br#"{"games":[{"path":"old","plays":9},{"path":"other"}]}"#;
+        for older in [true, false] {
+            let dir = std::env::temp_dir().join(format!("kura-choice-{}-{older}-{}", std::process::id(), now_ms()));
+            fs::create_dir(&dir).unwrap();
+            let (file, bak) = (dir.join("kura.json"), dir.join("kura.json.bak"));
+            write_new(&file, current).unwrap();
+            write_new(&bak, spare).unwrap();
+            let mut pending = None;
+            assert!(read_start(&dir, &mut pending).0.games.is_empty());
+            let versions = pending.unwrap();
+            assert_eq!(preview(&versions[0]).unwrap().missing, 2);
+            assert_eq!(fs::read(&file).unwrap(), current);
+            assert_eq!(fs::read(&bak).unwrap(), spare);
+            let changed = [versions[0].clone(), Vec::new()];
+            assert!(choose(&dir, &changed, older).is_err());
+            let data = choose(&dir, &versions, older).unwrap();
+            assert_eq!(data.games.len(), if older { 2 } else { 1 });
+            assert_eq!(data.games[0].favorite, !older);
+            assert_eq!(data.games[0].plays, if older { 9 } else { 0 });
+            assert_eq!(fs::read(&bak).unwrap(), spare);
+            for raw in versions {
+                assert!(fs::read_dir(&dir).unwrap().flatten().any(|p| p.file_name().to_string_lossy().starts_with("kura-damaged-") && fs::read(p.path()).unwrap() == raw));
+            }
+        }
     }
 
     #[test]
