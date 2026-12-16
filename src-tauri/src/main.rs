@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod images;
+mod placement;
 mod library;
 mod problem_list;
 mod problems;
@@ -37,7 +38,6 @@ use images::ImageSet;
 use library::{Game, Library};
 use problem_list::Problem;
 use problems::Detail;
-use tauri_plugin_window_state::StateFlags;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -967,7 +967,11 @@ fn show_soon(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(2500));
         if let Some(w) = app.get_webview_window("main") {
-            let _ = w.show();
+            if app.try_state::<Arc<Core>>().is_some() {
+                placement::show(&w);
+            } else {
+                let _ = w.show();
+            }
         }
     });
 }
@@ -1062,9 +1066,12 @@ fn main() {
                 let _ = app.emit("open-arg", arg);
             }
         }));
-        // Size and place only. Full screen belongs to an open picture, the page shows the window
-        // itself, and a state saved by 0.2 would bring Windows' own frame back.
-        builder = builder.plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build());
+        // Full screen belongs to a picture. Save the normal rectangle on an ordinary close.
+        builder = builder.on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                placement::remember(window.app_handle());
+            }
+        });
     }
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -1145,6 +1152,7 @@ fn main() {
             export_images,
             cancel_export,
             shelf_news,
+            placement::reveal,
             shelf_options,
             last_good_copy,
             choose_shelf,

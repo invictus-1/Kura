@@ -1153,7 +1153,7 @@ function compareShelves(options) {
 (async function start() {
   const options = await invoke('shelf_options');
   if (options) {
-    win.show().catch(() => {});
+    invoke('reveal').catch(() => win.show());
     await compareShelves(options);
   }
   const snap = await invoke('load_state');
@@ -1173,7 +1173,7 @@ function compareShelves(options) {
   applySnapshot(snap);
   renderShelf();
   await Promise.race([document.fonts.ready, new Promise((go) => setTimeout(go, 300))]);
-  win.show().catch(() => {});
+  invoke('reveal').catch(() => win.show());
   startNotices();
   rescan();
   openArg(await invoke('initial_arg'));
