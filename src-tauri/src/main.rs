@@ -274,10 +274,11 @@ fn choose(dir: &Path, versions: &Candidates, older: bool) -> std::io::Result<Dat
     write_new(&dir.join(format!("kura-damaged-{when}.json")), &versions[0])?;
     write_new(&dir.join(format!("kura-damaged-copy-{when}.json")), &versions[1])?;
     let tmp = dir.join(format!("kura-choice-{when}.tmp"));
-    write_new(&tmp, &serde_json::to_vec(&chosen)?)?;
-    unchanged()?;
-    fs::rename(tmp, main)?;
-    Ok(chosen)
+    let done = write_new(&tmp, &serde_json::to_vec(&chosen)?).and_then(|()| unchanged()).and_then(|()| fs::rename(&tmp, main));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done.map(|()| chosen)
 }
 
 #[tauri::command(async)]
@@ -330,6 +331,9 @@ fn read_start(dir: &Path, choices: &mut Option<Candidates>) -> (Data, Option<(Pr
             // The last good one, kept for the day kura.json is damaged.
             let tmp = dir.join(format!("kura-{}-{}.bak.tmp", std::process::id(), now_ms() as u64));
             let copied = write_new(&tmp, &b).and_then(|()| fs::rename(&tmp, &bak));
+            if copied.is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
             return (d, copied.err().map(|e| (Problem::ShelfCopy, Detail::from(&e))));
         }
         Ok(d) => (d.map(|d| d.0), true),
