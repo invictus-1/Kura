@@ -149,10 +149,11 @@ fn restore(w: &WebviewWindow) -> Option<()> {
     native.rcNormalPosition = windows_sys::Win32::Foundation::RECT {
         left: p.x, top: p.y, right: p.x + p.width, bottom: p.y + p.height,
     };
-    native.showCmd = (if p.minimized { SW_SHOWMINIMIZED } else if p.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }) as u32;
-    native.flags = if p.minimized && p.maximized { WPF_RESTORETOMAXIMIZED } else { 0 };
+    // Never open minimized: someone starting Kura expects to see it.
+    native.showCmd = (if p.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }) as u32;
+    native.flags = 0;
     if unsafe { SetWindowPlacement(hwnd.0.cast(), &native) } == 0 { return None; }
-    if !p.minimized { let _ = w.set_focus(); }
+    let _ = w.set_focus();
     Some(())
 }
 
