@@ -987,18 +987,22 @@ fn setup_launch(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The page shows the window once it has painted; this is the fallback.
+/// The page shows the window once it has painted; this is the fallback. The window is placed and
+/// shown on the main thread, like the page's own call: never from this timer's thread.
 fn show_soon(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(2500));
-        if let Some(w) = app.get_webview_window("main") {
-            if app.try_state::<Arc<Core>>().is_some() {
-                placement::show(&w);
-            } else {
-                let _ = w.show();
+        let main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = main.get_webview_window("main") {
+                if main.try_state::<Arc<Core>>().is_some() {
+                    placement::show(&w);
+                } else {
+                    let _ = w.show();
+                }
             }
-        }
+        });
     });
 }
 
@@ -1085,6 +1089,9 @@ fn main() {
         // Must come first: a second start brings the open window forward instead.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             if let Some(w) = app.get_webview_window("main") {
+                // Also a window that is still hidden: the person asked for Kura, so it shows now.
+                placement::show(&w);
+                let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }

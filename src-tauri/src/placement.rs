@@ -153,6 +153,8 @@ fn restore(w: &WebviewWindow) -> Option<()> {
     native.showCmd = (if p.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }) as u32;
     native.flags = 0;
     if unsafe { SetWindowPlacement(hwnd.0.cast(), &native) } == 0 { return None; }
+    // SetWindowPlacement alone may leave Tauri and WebView2 thinking the window is hidden.
+    let _ = w.show();
     let _ = w.set_focus();
     Some(())
 }
@@ -163,9 +165,11 @@ pub fn reveal(window: WebviewWindow) {
     show(&window);
 }
 
+/// Called on the main thread only (the page's command, the main-thread fallback, a second start).
 pub fn show(w: &WebviewWindow) {
     if !SHOWN.swap(true, Ordering::AcqRel) && restore(w).is_none() {
         let _ = w.show();
+        let _ = w.set_focus();
     }
 }
 
