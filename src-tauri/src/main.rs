@@ -127,6 +127,7 @@ pub struct Core {
     pub scan_again: AtomicBool,
     /// Set when kura.json is there but can't be read: nothing is written over it.
     pub read_only: bool,
+    unsaved: AtomicBool,
     /// What was wrong with kura.json, for the problem log, which opens later, and for the page.
     found: Option<(Problem, Detail)>,
     told: AtomicBool,
@@ -168,6 +169,7 @@ impl Core {
             read_only: matches!(found, Some((Problem::ShelfLocked, _))),
             found,
             told: AtomicBool::new(false),
+            unsaved: AtomicBool::new(false),
             app: OnceLock::new(),
             export_cancel: AtomicBool::new(false),
             missing: Mutex::default(),
@@ -184,19 +186,15 @@ impl Core {
                 e.to_string()
             })
         };
+        self.unsaved.store(res.is_err(), Ordering::Release);
         if let (Err(e), Some(app)) = (res, self.app.get()) {
             let _ = app.emit("save-failed", e);
         }
     }
 
     fn write(&self, data: &Data) -> std::io::Result<()> {
-        use std::io::Write;
-        let tmp = self.dir.join("kura.json.tmp");
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec(data)?)?;
-        // On the disk before it takes the name, so a power cut can't leave an empty file.
-        f.sync_all()?;
-        drop(f);
+        let tmp = self.dir.join(format!("kura-{}-{}.tmp", std::process::id(), now_ms() as u64));
+        write_new(&tmp, &serde_json::to_vec(data)?)?;
         let dest = self.dir.join("kura.json");
         patiently(|| fs::rename(&tmp, &dest))
     }
@@ -520,6 +518,17 @@ fn set_covers_dir(core: State<'_, Arc<Core>>, path: Option<String>) {
     let mut d = lock(&core.data);
     d.covers_dir = path;
     core.save(&d);
+}
+
+/// The page has drained its pending commands. Take the same lock as the scan
+/// and retry a failed save before allowing the window to disappear.
+#[tauri::command(async)]
+fn finish_saves(core: State<'_, Arc<Core>>) -> Result<(), String> {
+    let data = lock(&core.data);
+    if core.unsaved.load(Ordering::Acquire) {
+        core.save(&data);
+    }
+    if core.unsaved.load(Ordering::Acquire) { Err("Changes are still unsaved.".into()) } else { Ok(()) }
 }
 
 #[tauri::command(async)]
@@ -1088,6 +1097,7 @@ fn main() {
             rename_library,
             set_covers_dir,
             save_settings,
+            finish_saves,
             patch_game,
             set_cover,
             hide_game,

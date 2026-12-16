@@ -6,7 +6,18 @@
 'use strict';
 
 const T = window.__TAURI__;
-const invoke = T.core.invoke;
+const writing = new Set();
+const changes = new Set(['patch_game', 'save_settings', 'hide_game', 'play', 'add_library', 'remove_library',
+  'rename_library', 'set_cover', 'set_covers_dir', 'choose_shelf']);
+function invoke(name, args) {
+  const answer = T.core.invoke(name, args);
+  if (changes.has(name)) {
+    writing.add(answer);
+    const done = () => writing.delete(answer);
+    answer.then(done, done);
+  }
+  return answer;
+}
 const listen = T.event.listen;
 const IMG = window.KURA_DEV || 'http://kura.localhost';
 const $ = (id) => document.getElementById(id);
@@ -171,10 +182,48 @@ const S = {
   exporting: null,
 };
 
-let saveTimer = 0;
+let saveTimer = 0, lastWrite = Promise.resolve(), closing = false;
 function saveSettings() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => invoke('save_settings', { settings: S.set }), 300);
+  saveTimer = setTimeout(flushSettings, 300);
+}
+
+function flushSettings() {
+  if (!saveTimer) return lastWrite;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  const settings = { ...S.set };
+  lastWrite = lastWrite.catch(() => {}).then(() => invoke('save_settings', { settings }));
+  return lastWrite;
+}
+
+async function finishChanges() {
+  do {
+    await flushSettings();
+    await Promise.allSettled([...writing]);
+  } while (writing.size || saveTimer);
+  await invoke('finish_saves');
+}
+
+async function beforeClose(event) {
+  event.preventDefault();
+  if (closing) return;
+  closing = true;
+  const app = $('app'), layer = $('layer');
+  const wasInert = app.inert;
+  app.inert = layer.inert = true;
+  try {
+    try {
+      await finishChanges();
+    } catch {
+      if (!await T.dialog.confirm('Some changes could not be saved. Close Kura and lose those changes?', { title: 'Kura', kind: 'warning' })) return;
+    }
+    await win.destroy();
+  } finally {
+    layer.inert = false;
+    app.inert = wasInert;
+    closing = false;
+  }
 }
 
 function applySnapshot(snap) {
@@ -1041,6 +1090,7 @@ listen('open-arg', (ev) => { if (!choosingShelf) openArg(ev.payload); });
 const win = T.window.getCurrentWindow();
 $('w-min').onclick = () => win.minimize();
 $('w-max').onclick = () => win.toggleMaximize();
+if (win.onCloseRequested) win.onCloseRequested(beforeClose);
 $('w-close').onclick = () => win.close();
 
 // No scan, default settings write or launch request until the person decides.
