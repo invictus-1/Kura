@@ -233,6 +233,13 @@ fn remove_empty(dir: &Path) {
 /// Removes Kura. The games are never touched, and the library stays unless `forget` is set. The answer is what had to
 /// stay, to say at the end, or nothing.
 pub fn uninstall(forget: bool) -> Result<String, String> {
+    let data = crate::data_dir();
+    let web = forget && test_dir().is_none() && crate::test_data().is_none();
+    if !removal_root(&dir()) || !removal_root(&crate::trouble::home().join("Problems"))
+        || !removal_root(&data.join("cache")) || !removal_root(&data.join("covers"))
+        || web && ["APPDATA", "LOCALAPPDATA"].iter().any(|b| !removal_root(&env(b).join("dev.seikatsu.kura"))) {
+        return Err("The program or data folder is linked or unreadable. Nothing was removed.".into());
+    }
     let admin = raised();
     // Before anything is gone: what stays behind a link would have no uninstaller any more.
     if !direct(&dir().join(EXE)) {
@@ -541,5 +548,41 @@ mod tests {
         assert_eq!(m("Kura-Setup-0.3.0 (1).exe", &[]), Mode::Install);
         assert_eq!(m("Kura-Setup-0.3.0.exe", &["--silent"]), Mode::Silent);
         assert_eq!(m("Kura.exe", &["--uninstall"]), Mode::Uninstall);
+    }
+}
+
+/// Check before closing the app, changing registration or removing any shortcuts.
+/// A missing leaf is normal. An unreadable or redirected ancestor is not.
+fn removal_root(root: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    removal_chain(root, |p| match std::fs::symlink_metadata(p) {
+        Ok(m) => m.is_dir() && m.file_attributes() & 0x400 == 0,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    })
+}
+fn removal_chain(root: &std::path::Path, check: impl FnMut(&std::path::Path) -> bool) -> bool {
+    use std::path::{Component, Prefix};
+    root.is_absolute() && matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        && root.file_name().is_some()
+        && !root.to_string_lossy().split(['/', '\\']).skip(1).any(|s| s.contains(':') || s.ends_with([' ', '.']))
+        && root.ancestors().collect::<Vec<_>>().into_iter().rev().all(check)
+}
+
+#[test]
+fn both_modes_stop_before_a_linked_root() {
+    use std::path::Path;
+    let root = Path::new(r"Q:\Sample\Books\Local");
+    assert!(removal_chain(root, |_| true));
+    for denied in root.ancestors() {
+        let mut reached = false;
+        assert!(!removal_chain(root, |p| {
+            assert!(!reached);
+            reached = p == denied;
+            !reached
+        }));
+        assert!(reached);
+    }
+    for bad in [r"relative", r"Q:\Sample\..\Local", r"Q:\Sample. \Local", r"Q:\", r"\\server\share\App"] {
+        assert!(!removal_chain(Path::new(bad), |_| true));
     }
 }
