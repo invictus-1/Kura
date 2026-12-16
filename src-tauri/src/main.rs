@@ -904,11 +904,15 @@ fn only_one_shelf_writer() {
     assert!(writer_gate(&name).is_some());
 }
 
+const SHELF_WRITER: &str = r"Local\dev.seikatsu.kura.shelf-writer";
+
 fn main() {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let mode = setup::mode(&args, &std::env::current_exe().unwrap_or_default());
     if mode != setup::Mode::App {
         setup::only_windows_dlls();
+    } else {
+        trouble::before_window();
     }
     if !webview2::ensure("Kura", mode == setup::Mode::Silent) {
         std::process::exit(1);
@@ -939,15 +943,15 @@ fn main() {
         .setup({
             move |app| {
                 if test_data().is_none() {
-                    let Some(gate) = writer_gate(r"Local\dev.seikatsu.kura.shelf-writer") else {
+                    let Some(gate) = writer_gate(SHELF_WRITER) else {
                         std::process::exit(0);
                     };
                     app.manage(gate);
                 }
-                let core = Arc::new(Core::load());
-                app.manage(core.clone());
                 trouble::start();
                 trouble::no_boxes();
+                let core = Arc::new(Core::load());
+                app.manage(core.clone());
                 if let Some((problem, detail)) = core.found {
                     trouble::note(problem, detail);
                 }

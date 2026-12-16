@@ -600,6 +600,17 @@ fn crash(file: &str, line: u32) {
     }
 }
 
+/// Keep the recording preference and the same short list of known code locations.
+pub fn before_start(dir: &Path, file: &str, line: u32) {
+    Log::load(dir).add(Problem::Crash, Detail::None, spot(file, line), now());
+}
+
+#[test]
+fn early_crash_never_reports_a_path() {
+    assert_eq!(spot("personal/folder/game.txt", 42), "other-code 0");
+    assert_eq!(spot("personal/folder/main.rs", 42), "main.rs 42");
+}
+
 /// Call as the app closes, and when Windows signs out or shuts down.
 pub fn finish() {
     if let Some(l) = log().as_mut() {

@@ -16,6 +16,20 @@ use std::sync::{Mutex, PoisonError};
 static CRASHED: AtomicBool = AtomicBool::new(false);
 static KEPT: AtomicBool = AtomicBool::new(false);
 
+/// Before Tauri gives the first window its setup callback, never write
+/// alongside an active copy or from setup, removal or a raised process.
+pub fn before_window() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !KEPT.load(SeqCst) && CAUGHT.get() == 0 {
+            if let (Some(at), Some(dir), Some(_guard)) = (info.location(), folder(), crate::writer_gate(crate::SHELF_WRITER)) {
+                problems::before_start(&dir, at.file(), at.line());
+            }
+        }
+        before(info);
+    }));
+}
+
 /// Call in the window's setup, in the one copy that keeps running. Never in a setup or uninstaller: only one
 /// program may write to the list.
 pub fn start() {
