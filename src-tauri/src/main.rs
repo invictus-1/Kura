@@ -178,7 +178,10 @@ impl Core {
 
     /// Write kura.json through a temporary file so a crash can never leave half a library.
     pub fn save(&self, data: &Data) {
-        let res = if self.read_only || lock(&self.candidates).is_some() {
+        // A shelf that couldn't be read is never written: the window already says nothing can be saved, so
+        // closing doesn't ask about it. Only a write that was tried and failed counts as unsaved.
+        let blocked = self.read_only || lock(&self.candidates).is_some();
+        let res = if blocked {
             Err("it couldn't be read when Kura started. Close Kura and open it again.".to_string())
         } else {
             self.write(data).map_err(|e| {
@@ -186,7 +189,7 @@ impl Core {
                 e.to_string()
             })
         };
-        self.unsaved.store(res.is_err(), Ordering::Release);
+        self.unsaved.store(res.is_err() && !blocked, Ordering::Release);
         if let (Err(e), Some(app)) = (res, self.app.get()) {
             let _ = app.emit("save-failed", e);
         }
