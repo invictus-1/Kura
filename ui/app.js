@@ -944,6 +944,10 @@ function themeGrid() {
 
 function settingsDialog() {
   const grid = themeGrid();
+  const copy = el('small', {}, 'Checking the spare shelf…');
+  invoke('last_good_copy').then((when) => {
+    copy.textContent = when ? 'Last good shelf copy · ' + new Date(when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'No readable shelf copy yet';
+  }).catch(() => { copy.textContent = 'Couldn’t check the spare shelf'; });
   const covers = el('small', {}, S.coversDir || 'Pictures named after each game’s folder');
   const stop = el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: async () => { await dropCovers(); covers.textContent = 'Pictures named after each game’s folder'; stop.hidden = true; } }, 'Stop using it');
   stop.hidden = !S.coversDir;
@@ -954,7 +958,7 @@ function settingsDialog() {
       el('label', {}, el('span', {}, 'Game pictures', el('small', {}, 'View and save the artwork inside RPG Maker and WOLF RPG games you own')),
         el('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: !!S.set.pics, onchange: (e) => setPics(e.target.checked) })),
       el('div', {}, el('span', {}, 'Covers folder', covers), stop, el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => { if (await pickCovers()) { covers.textContent = S.coversDir; stop.hidden = false; } } }, 'Choose')),
-      el('div', {}, el('span', {}, 'Libraries', el('small', {}, 'Kura looks for new games each time it opens')), el('button', { class: 'kr-btn kr-btn--sm', onclick: rescan }, 'Look now')),
+      el('div', {}, el('span', {}, 'Libraries', el('small', {}, 'Kura looks for new games each time it opens'), copy), el('button', { class: 'kr-btn kr-btn--sm', onclick: rescan }, 'Look now')),
       el('div', {}, el('span', {}, 'Problems', el('small', {}, 'What went wrong in Kura, without the names of your games')), el('button', { id: 'problems-open', class: 'kr-btn kr-btn--sm', 'aria-haspopup': 'dialog', onclick: problemsDialog }, 'Show'))),
     el('div', { class: 'row' }, el('button', { class: 'kr-btn kr-btn--play', onclick: closeLayer }, 'Done')));
   d.classList.add('dialog--wide');

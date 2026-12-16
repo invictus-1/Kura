@@ -28,6 +28,7 @@
     setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.4.1', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => ask.get('left') || '', setup_launch: () => null,
     problem_log: () => log, clear_problems: () => { Object.assign(log, { list: [], report: '' }); return true; }, record_problems: ({ on }) => { Object.assign(log, { on, list: [], report: '' }); return true; },
     ended_badly: () => ask.has('crashed'), shelf_news: () => (ask.has('shelf') ? [ask.get('shelf'), 'C:\\Users\\you\\AppData\\Roaming\\Kura'] : null), page_problem: () => null,
+    last_good_copy: () => ask.has('empty') ? null : new Date(2026, 11, 15, 8, 20).valueOf(),
     shelf_options: () => ask.has('mixed') ? [
       { missing: 18, games: [['The Lighthouse Below', true, 27]] },
       { missing: 0, games: games.slice(0, 16).map(g => [g.name, g.favorite, g.plays]) },

@@ -439,6 +439,32 @@ fn load_state(core: State<'_, Arc<Core>>) -> Snapshot {
     snapshot(&core)
 }
 
+fn copy_time(file: &Path) -> Option<f64> {
+    use std::io::Read;
+    let mut f = fs::File::open(file).ok()?;
+    let stamp = time_ms(f.metadata().ok()?.modified());
+    let mut raw = Vec::new();
+    f.read_to_end(&mut raw).ok()?;
+    let data: Data = serde_json::from_slice(&raw).ok()?;
+    (stamp > 0.0 && !data.games.is_empty() && data.games.iter().all(|g| !g.path.trim().is_empty())).then_some(stamp)
+}
+
+#[tauri::command(async)]
+fn last_good_copy(core: State<'_, Arc<Core>>) -> Option<f64> {
+    copy_time(&core.dir.join("kura.json.bak"))
+}
+
+#[test]
+fn only_date_a_readable_spare() {
+    let dir = std::env::temp_dir().join(format!("kura-copy-time-{}-{}", std::process::id(), now_ms()));
+    fs::create_dir(&dir).unwrap();
+    for (i, text) in ["{", "{}", r#"{"games":[{},{"path":"one"}]}"#, r#"{"games":[{"path":"one"}]}"#].iter().enumerate() {
+        let path = dir.join(format!("test-{i}.json"));
+        write_new(&path, text.as_bytes()).unwrap();
+        assert_eq!(copy_time(&path).is_some(), i == 3);
+    }
+}
+
 /// What someone has to know about their shelf: "back", "empty" or "locked", and the folder it is in. Says it once.
 #[tauri::command]
 fn shelf_news(core: State<'_, Arc<Core>>) -> Option<(&'static str, String)> {
@@ -1114,6 +1140,7 @@ fn main() {
             cancel_export,
             shelf_news,
             shelf_options,
+            last_good_copy,
             choose_shelf,
             trouble::problem_log,
             trouble::clear_problems,
