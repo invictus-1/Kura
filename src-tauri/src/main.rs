@@ -193,14 +193,30 @@ impl Core {
     }
 
     fn write(&self, data: &Data) -> std::io::Result<()> {
-        let tmp = self.dir.join(format!("kura-{}-{}.tmp", std::process::id(), now_ms() as u64));
-        let dest = self.dir.join("kura.json");
-        let done = write_new(&tmp, &serde_json::to_vec(data)?).and_then(|()| patiently(|| fs::rename(&tmp, &dest)));
-        if done.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        done
+        write_shelf(&self.dir, data)
     }
+}
+
+/// Writes kura.json through a temporary file, which never stays behind.
+fn write_shelf(dir: &Path, data: &Data) -> std::io::Result<()> {
+    let tmp = dir.join(format!("kura-{}-{}.tmp", std::process::id(), now_ms() as u64));
+    let dest = dir.join("kura.json");
+    let done = write_new(&tmp, &serde_json::to_vec(data)?).and_then(|()| patiently(|| fs::rename(&tmp, &dest)));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
+}
+
+#[test]
+fn a_failed_shelf_write_leaves_no_temporary_file() {
+    let dir = std::env::temp_dir().join(format!("kura-failed-write-{}-{}", std::process::id(), now_ms() as u64));
+    // kura.json is a folder here, so the last step, the rename, fails.
+    fs::create_dir_all(dir.join("kura.json")).unwrap();
+    assert!(write_shelf(&dir, &Data::default()).is_err());
+    let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(left, ["kura.json"]);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// An antivirus or a sync program may hold a file for a moment.
