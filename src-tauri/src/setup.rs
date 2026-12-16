@@ -99,7 +99,7 @@ pub fn install(desktop: bool) -> Result<(), String> {
         output.sync_all()
     };
     copy().map_err(|e| format!("Couldn't copy Kura. {e}"))?;
-    close_open(&exe);
+    close_open(&exe)?;
     // The old copy may still be closing.
     let mut moved = std::fs::rename(&fresh, &exe);
     for _ in 0..40 {
@@ -238,7 +238,7 @@ pub fn uninstall(forget: bool) -> Result<String, String> {
     if !direct(&dir().join(EXE)) {
         return Err(format!("{} may lead through a link or be unavailable. Check the install folder before removing Kura.", dir().display()));
     }
-    close_open(&dir().join(EXE));
+    close_open(&dir().join(EXE))?;
     let mut left = String::new();
     let home = crate::trouble::home();
     if !forget_problems(&home, admin) {
@@ -306,40 +306,65 @@ pub fn launch() -> Result<(), String> {
     quietly(|| Command::new(dir().join(EXE)).current_dir(dir()).spawn()).map(|_| ()).map_err(|e| format!("Couldn't open Kura. {e}"))
 }
 
-/// Closes the installed copy if it is open, and waits a moment for it.
-fn close_open(exe: &Path) {
-    // The uninstaller is the installed exe too, so it leaves itself out.
-    let open = || running(exe).into_iter().filter(|id| *id != std::process::id()).collect::<Vec<_>>();
-    ask_to_close(&open());
-    for _ in 0..20 {
-        if open().is_empty() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(150));
+fn wait_for_exit(mut closed: impl FnMut() -> bool, mut pause: impl FnMut()) -> bool {
+    for _ in 0..60 {
+        if closed() { return true; }
+        pause();
+    }
+    closed()
+}
+
+#[test]
+fn wait_before_removal() {
+    let mut tries = 0;
+    assert!(wait_for_exit(|| { tries += 1; tries > 24 }, || {}));
+    let mut pauses = 0;
+    assert!(!wait_for_exit(|| false, || pauses += 1));
+    assert_eq!(pauses, 60);
+}
+
+/// Only send a normal close request. If we cannot confirm that it worked,
+/// leave files and registration in place so Try again is safe.
+fn close_open(exe: &Path) -> Result<(), String> {
+    if let Some(ids) = running(exe) {
+        if ids.is_empty() { return Ok(()); }
+        ask_to_close(&ids);
+    }
+    if wait_for_exit(|| running(exe).is_some_and(|ids| ids.is_empty()), || std::thread::sleep(Duration::from_millis(250))) {
+        Ok(())
+    } else {
+        Err("Kura may still be open. Close Kura, wait for it to finish saving and try again.".into())
     }
 }
 
 /// Process ids running exactly this exe.
-fn running(exe: &Path) -> Vec<u32> {
+fn running(exe: &Path) -> Option<Vec<u32>> {
     let want = exe.to_string_lossy().to_lowercase();
     let name = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let mut ids = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return ids;
+            return None;
         }
         let mut e: PROCESSENTRY32W = std::mem::zeroed();
         e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut more = Process32FirstW(snap, &mut e);
         while more != 0 {
             let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
-            if String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase() == name {
+            if e.th32ProcessID != std::process::id() && String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase() == name {
                 let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
-                if !p.is_null() {
+                if p.is_null() {
+                    CloseHandle(snap);
+                    return None;
+                } else {
                     let (mut buf, mut n) = ([0u16; 1024], 1024u32);
-                    if QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n) != 0
-                        && std::ffi::OsString::from_wide(&buf[..n as usize]).to_string_lossy().to_lowercase() == want
+                    if QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n) == 0 {
+                        CloseHandle(p);
+                        CloseHandle(snap);
+                        return None;
+                    }
+                    if std::ffi::OsString::from_wide(&buf[..n as usize]).to_string_lossy().to_lowercase() == want
                     {
                         ids.push(e.th32ProcessID);
                     }
@@ -348,9 +373,11 @@ fn running(exe: &Path) -> Vec<u32> {
             }
             more = Process32NextW(snap, &mut e);
         }
+        let end = windows_sys::Win32::Foundation::GetLastError();
         CloseHandle(snap);
+        if end != windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES { return None; }
     }
-    ids
+    Some(ids)
 }
 
 /// Asks windows to close, as their X button would. Only windows Alt+Tab would show: Tauri keeps a
