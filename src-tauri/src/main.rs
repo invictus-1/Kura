@@ -1057,6 +1057,58 @@ fn writer_gate(name: &str) -> Option<std::os::windows::io::OwnedHandle> {
     (!exists).then_some(owned)
 }
 
+/// The Kura before this one may still be closing, so this waits a moment for its gate.
+fn writer_gate_soon(name: &str) -> Option<std::os::windows::io::OwnedHandle> {
+    for _ in 0..50 {
+        if let Some(gate) = writer_gate(name) {
+            return Some(gate);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    None
+}
+
+/// Kura was asked to close. A start that reaches it from now on would go with it, so it's kept
+/// here, and Kura opens again for it once it has closed. Asking to close anew forgets an older one:
+/// the person may have chosen to stay in Kura then.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+static AGAIN: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
+
+/// Takes in what is already on its way, then lets go of "Kura is running": a later start opens its
+/// own Kura, which waits for this one to be gone.
+fn stop_taking_starts(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE};
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
+    unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
+    tauri_plugin_single_instance::destroy(app);
+}
+
+fn open_again() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    let Some((args, cwd)) = lock(&AGAIN).take() else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut new = std::process::Command::new(exe);
+    new.args(args.into_iter().skip(1));
+    if Path::new(&cwd).is_dir() {
+        new.current_dir(cwd);
+    }
+    if let Ok(child) = new.spawn() {
+        unsafe { AllowSetForegroundWindow(child.id()) };
+    }
+}
+
+#[test]
+fn a_start_waits_for_the_kura_that_is_closing() {
+    let name = format!(r"Local\Kura-closing-{}", std::process::id());
+    let old = writer_gate(&name).unwrap();
+    let wait = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(old);
+    });
+    assert!(writer_gate_soon(&name).is_some());
+    wait.join().unwrap();
+}
+
 #[test]
 fn only_one_shelf_writer() {
     let name = format!(r"Local\Kura-review-{}", std::process::id());
@@ -1088,6 +1140,9 @@ fn main() {
     if test_data().is_none() {
         // Must come first: a second start brings the open window forward instead.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if CLOSING.load(Ordering::SeqCst) {
+                *lock(&AGAIN) = Some((argv.clone(), cwd.clone()));
+            }
             if let Some(w) = app.get_webview_window("main") {
                 // Also a window that is still hidden: the person asked for Kura, so it shows now.
                 placement::show(&w);
@@ -1102,6 +1157,8 @@ fn main() {
         // Full screen belongs to a picture. Save the normal rectangle on an ordinary close.
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                *lock(&AGAIN) = None;
+                CLOSING.store(true, Ordering::SeqCst);
                 placement::remember(window.app_handle());
             }
         });
@@ -1111,7 +1168,7 @@ fn main() {
         .setup({
             move |app| {
                 if test_data().is_none() {
-                    let Some(gate) = writer_gate(SHELF_WRITER) else {
+                    let Some(gate) = writer_gate_soon(SHELF_WRITER) else {
                         std::process::exit(0);
                     };
                     app.manage(gate);
@@ -1197,9 +1254,13 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("Kura couldn't start")
-        .run(|_, event| {
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                if test_data().is_none() {
+                    stop_taking_starts(app);
+                }
                 problems::finish();
+                open_again();
             }
         });
 }
