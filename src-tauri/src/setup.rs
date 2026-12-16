@@ -120,7 +120,7 @@ pub fn install(desktop: bool) -> Result<(), String> {
         return Err("Kura is open. Close it and try again.".into());
     }
     let link = |to: PathBuf| -> Result<(), String> {
-        if !direct(&to) {
+        if !shortcut_path(&to) {
             return Err("The shortcut folder is linked or unavailable.".into());
         }
         let mut l = ShellLink::new(&exe).map_err(|e| format!("Couldn't make the shortcut. {e}"))?;
@@ -135,7 +135,7 @@ pub fn install(desktop: bool) -> Result<(), String> {
         let _ = link(desktop_link()); // a locked or moved desktop is no reason to fail
     } else {
         let path = desktop_link();
-        if direct(&path) {
+        if shortcut_path(&path) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -159,12 +159,59 @@ fn register(dir: &Path, exe: &Path) -> std::io::Result<()> {
 /// A missing suffix can be created. A link or unreadable ancestor cannot be trusted,
 /// even with an ordinary user's rights. Check the last component too.
 fn direct(file: &Path) -> bool {
+    direct_but(file, |_| false)
+}
+
+/// For shortcuts only: a Desktop or Start menu kept in OneDrive is a cloud placeholder, a reparse point
+/// that leads nowhere else. Junctions and symbolic links stay refused.
+fn shortcut_path(file: &Path) -> bool {
+    direct_but(file, |p| reparse_tag(p).is_some_and(cloud_tag))
+}
+
+fn direct_but(file: &Path, allowed: impl Fn(&Path) -> bool) -> bool {
     use std::os::windows::fs::MetadataExt;
     file.is_absolute() && !file.components().any(|c| c == std::path::Component::ParentDir)
         && file.ancestors().all(|p| match std::fs::symlink_metadata(p) {
-            Ok(m) => m.file_attributes() & 0x400 == 0 && (p == file || m.is_dir()),
+            Ok(m) => (m.file_attributes() & 0x400 == 0 || p.parent().is_some() && allowed(p)) && (p == file || m.is_dir()),
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         })
+}
+
+/// IO_REPARSE_TAG_CLOUD and its sixteen variants (0x9000_x01A).
+fn cloud_tag(tag: u32) -> bool {
+    tag & 0xFFFF_0FFF == 0x9000_001A
+}
+
+fn reparse_tag(p: &Path) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW};
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+    let mut found: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let h = unsafe { FindFirstFileW(wide.as_ptr(), &mut found) };
+    if h == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    unsafe { FindClose(h) };
+    (found.dwFileAttributes & 0x400 != 0).then_some(found.dwReserved0)
+}
+
+#[test]
+fn only_cloud_placeholders_pass_for_shortcuts() {
+    assert!(cloud_tag(0x9000_001A) && cloud_tag(0x9000_F01A) && cloud_tag(0x9000_301A));
+    // A junction, a symbolic link, AppExecLink, WCI (containers) and the old OneDrive placeholder.
+    for tag in [0xA000_0003, 0xA000_000C, 0x8000_001B, 0x8000_0018, 0x8000_0015, 0x9000_001B] {
+        assert!(!cloud_tag(tag));
+    }
+    let dir = std::env::temp_dir().join(format!("kura-shortcut-{}-{}", std::process::id(), crate::now_ms() as u64));
+    let real = dir.join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    assert!(shortcut_path(&real.join("Kura.lnk")));
+    let link = dir.join("link");
+    assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&real).output().unwrap().status.success());
+    assert_eq!(reparse_tag(&link), Some(0xA000_0003));
+    assert!(!shortcut_path(&link.join("Kura.lnk")));
+    let _ = std::fs::remove_dir(&link);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The shelf's own temporary files: kura-<pid>-<ms>.tmp, kura-<pid>-<ms>.bak.tmp and kura-choice-<ms>.tmp.
@@ -292,7 +339,7 @@ pub fn uninstall(forget: bool) -> Result<String, String> {
         }
     }
     for shortcut in [start_link(), desktop_link()] {
-        if direct(&shortcut) {
+        if shortcut_path(&shortcut) {
             let _ = std::fs::remove_file(&shortcut);
         } else {
             left += "A shortcut could not safely be removed. ";
