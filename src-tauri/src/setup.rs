@@ -252,8 +252,9 @@ fn remove_empty(dir: &Path) {
 pub fn uninstall(forget: bool) -> Result<String, String> {
     let data = crate::data_dir();
     let web = forget && test_dir().is_none() && crate::test_data().is_none();
-    if !removal_root(&dir()) || !removal_root(&crate::trouble::home().join("Problems"))
-        || !removal_root(&data.join("cache")) || !removal_root(&data.join("covers"))
+    // The roots and every folder above them. A link inside (Problems, cache, covers) is
+    // handled below: only the link goes, never what it leads to.
+    if !removal_root(&dir()) || !removal_root(&crate::trouble::home()) || !removal_root(&data)
         || web && ["APPDATA", "LOCALAPPDATA"].iter().any(|b| !removal_root(&env(b).join("dev.seikatsu.kura"))) {
         return Err("The program or data folder is linked or unreadable. Nothing was removed.".into());
     }
