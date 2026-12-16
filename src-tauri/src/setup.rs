@@ -302,6 +302,70 @@ pub fn only_windows_dlls() {
     unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
 }
 
+/// A new browser profile for this run only. Never adopt the old shared
+/// directory. Keep the root from being renamed while WebView is using it.
+pub struct SetupProfile {
+    pub path: PathBuf,
+    pin: std::sync::Mutex<Option<std::fs::File>>,
+}
+
+fn profile_child(name: &std::ffi::OsStr, kind: std::fs::FileType, attributes: u32) -> bool {
+    name == "EBWebView" && kind.is_dir() && attributes & 0x400 == 0
+}
+
+impl SetupProfile {
+    pub fn create() -> std::io::Result<Self> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::temp_dir();
+        if !direct(&base) {
+            return Err(std::io::Error::other("The temporary folder is unavailable or linked."));
+        }
+        let path = base.join(format!("kura-setup-webview-{}-{}", std::process::id(), crate::now_ms() as u64));
+        std::fs::create_dir(&path)?;
+        let file = std::fs::File::options().access_mode(0).share_mode(3).custom_flags(0x02000000 | 0x00200000).open(&path)?;
+        if !direct(&path) || std::fs::read_dir(&path)?.next().is_some() {
+            return Err(std::io::Error::other("The temporary profile is not empty or is linked."));
+        }
+        Ok(Self { path, pin: std::sync::Mutex::new(Some(file)) })
+    }
+
+    pub fn finish(&self) {
+        use std::os::windows::fs::MetadataExt;
+        let Some(_pin) = crate::lock(&self.pin).take() else { return };
+        // Only WebView's own child of the folder just created. Leave anything
+        // unknown, redirected, elevated or still in use for manual inspection.
+        if raised() { return; }
+        for delay in [0, 100, 250, 500, 1000] {
+            std::thread::sleep(Duration::from_millis(delay));
+            if !direct(&self.path) { return; }
+            let Ok(entries) = std::fs::read_dir(&self.path) else { return };
+            let mut browser = None;
+            for entry in entries {
+                let Ok(entry) = entry else { return };
+                let Ok(m) = std::fs::symlink_metadata(entry.path()) else { return };
+                if !profile_child(&entry.file_name(), m.file_type(), m.file_attributes()) { return; }
+                browser = Some(entry.path());
+            }
+            if let Some(child) = browser {
+                if std::fs::remove_dir_all(child).is_err() { continue; }
+            }
+            drop(_pin);
+            let _ = std::fs::remove_dir(&self.path);
+            return;
+        }
+    }
+}
+
+#[test]
+fn only_the_setup_browser_child() {
+    let dir = std::fs::metadata(std::env::temp_dir()).unwrap().file_type();
+    let file = std::fs::metadata(std::env::current_exe().unwrap()).unwrap().file_type();
+    assert!(profile_child("EBWebView".as_ref(), dir, 0));
+    assert!(!profile_child("Other".as_ref(), dir, 0));
+    assert!(!profile_child("EBWebView".as_ref(), dir, 0x400));
+    assert!(!profile_child("EBWebView".as_ref(), file, 0));
+}
+
 pub fn launch() -> Result<(), String> {
     quietly(|| Command::new(dir().join(EXE)).current_dir(dir()).spawn()).map(|_| ()).map_err(|e| format!("Couldn't open Kura. {e}"))
 }

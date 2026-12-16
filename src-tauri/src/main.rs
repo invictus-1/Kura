@@ -977,6 +977,9 @@ fn setup_window(mode: setup::Mode) {
         .manage(mode)
         .invoke_handler(tauri::generate_handler![setup_info, setup_run, setup_launch])
         .setup(move |app| {
+            let profile = setup::SetupProfile::create()?;
+            let path = profile.path.clone();
+            app.manage(profile);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("setup.html".into()))
                 .title(if mode == setup::Mode::Uninstall { "Uninstall Kura" } else { "Kura Setup" })
                 .inner_size(860.0, 540.0)
@@ -987,15 +990,18 @@ fn setup_window(mode: setup::Mode) {
                 .center()
                 .visible(false)
                 .background_color(Color(18, 14, 18, 255))
-                .data_directory(std::env::temp_dir().join("kura-setup-webview"))
+                .data_directory(path)
                 .build()?;
             show_soon(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Kura's setup couldn't start")
-        .run(|_, event| {
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                if let Some(profile) = app.try_state::<setup::SetupProfile>() {
+                    profile.finish();
+                }
                 setup::sweep();
             }
         });
