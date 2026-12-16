@@ -879,6 +879,31 @@ fn setup_window(mode: setup::Mode) {
         });
 }
 
+/// The Tauri plugin handles normal relaunches. A lower integrity process may be
+/// denied access to its mutex and must still stop before opening either shelf.
+fn writer_gate(name: &str) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
+    if handle.is_null() {
+        return None;
+    }
+    let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let owned = unsafe { OwnedHandle::from_raw_handle(handle) };
+    (!exists).then_some(owned)
+}
+
+#[test]
+fn only_one_shelf_writer() {
+    let name = format!(r"Local\Kura-review-{}", std::process::id());
+    let first = writer_gate(&name).unwrap();
+    assert!(writer_gate(&name).is_none());
+    drop(first);
+    assert!(writer_gate(&name).is_some());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let mode = setup::mode(&args, &std::env::current_exe().unwrap_or_default());
@@ -893,8 +918,6 @@ fn main() {
         setup::Mode::Silent => std::process::exit(setup::install(setup::has_desktop_link()).is_err() as i32),
         _ => return setup_window(mode),
     }
-    let core = Arc::new(Core::load());
-    let proto = core.clone();
     let mut builder = tauri::Builder::default();
     if test_data().is_none() {
         // Must come first: a second start brings the open window forward instead.
@@ -914,9 +937,15 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup({
-            let core = core.clone();
             move |app| {
-                // First, and only in the one copy that stays open.
+                if test_data().is_none() {
+                    let Some(gate) = writer_gate(r"Local\dev.seikatsu.kura.shelf-writer") else {
+                        std::process::exit(0);
+                    };
+                    app.manage(gate);
+                }
+                let core = Arc::new(Core::load());
+                app.manage(core.clone());
                 trouble::start();
                 trouble::no_boxes();
                 if let Some((problem, detail)) = core.found {
@@ -945,9 +974,8 @@ fn main() {
                 Ok(())
             }
         })
-        .manage(core)
-        .register_asynchronous_uri_scheme_protocol("kura", move |_ctx, request, responder| {
-            let core = proto.clone();
+        .register_asynchronous_uri_scheme_protocol("kura", move |ctx, request, responder| {
+            let core = ctx.app_handle().state::<Arc<Core>>().inner().clone();
             let path = request.uri().path().to_string();
             let q = request.uri().query().map(|s| s.to_string());
             let jobs = core.jobs.clone();
