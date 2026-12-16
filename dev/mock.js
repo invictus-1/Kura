@@ -18,14 +18,14 @@
   const snap = () => ({ libraries: libs, games, covers_dir: null, scanning: false, settings: { home: true, theme: localStorage.getItem('theme') || 'night', lib: ask.get('lib') || 'home', view: ask.get('view') || 'grid', calm: ask.has('calm'), pics: ask.has('pics') } });
   const folders = ['pictures', 'titles1', 'characters'];
   // ?problems: a list to look at. &admin: what it says as administrator.
-  const entry = (code, place, what, fix, detail = '', times = 1) => ({ when: '2026-12-13 12:15', version: '0.4.1', place, what, fix, code, detail, spot: 'main.rs 201', times });
+  const entry = (code, place, what, fix, detail = '', times = 1) => ({ when: '2026-12-13 12:15', version: '0.5.0', place, what, fix, code, detail, spot: 'main.rs 201', times });
   const log = { on: true, kept: !ask.has('admin'), report: '', list: [] };
   if (ask.has('problems')) {
     log.list = [entry(10, 'Saving', 'Changes to your shelf couldn\'t be saved.', 'Check that the disk isn\'t full, and close other programs that may be using Kura\'s files, such as a backup.', 'Windows error 112', 2), entry(30, 'One of your games', 'It couldn\'t be started, or Kura couldn\'t read something in its folder.', 'Try it without Kura. If that fails too, its files may be damaged.')];
-    log.report = `Kura 0.4.1, Windows 10.0.26300\n${log.list.map((p) => `\n${p.when}  Kura 0.4.1\n${p.place}: ${p.what}\ncode ${p.code}, ${p.detail ? `${p.detail}, ` : ''}${p.spot}${p.times > 1 ? `, ${p.times} times` : ''}\n`).join('')}`;
+    log.report = `Kura 0.5.0, Windows 10.0.26300\n${log.list.map((p) => `\n${p.when}  Kura 0.5.0\n${p.place}: ${p.what}\ncode ${p.code}, ${p.detail ? `${p.detail}, ` : ''}${p.spot}${p.times > 1 ? `, ${p.times} times` : ''}\n`).join('')}`;
   }
   const answers = {
-    setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.4.1', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => ask.get('left') || '', setup_launch: () => null,
+    setup_info: () => ({ mode: ask.get('mode') || 'install', version: '0.5.0', existing: ask.has('existing'), desktop: true, theme: ask.get('theme'), dir: 'C:/Users/you/AppData/Local/Programs/Kura'.replaceAll('/', '\\') }), setup_run: () => ask.get('left') || '', setup_launch: () => null,
     problem_log: () => log, clear_problems: () => { Object.assign(log, { list: [], report: '' }); return true; }, record_problems: ({ on }) => { Object.assign(log, { on, list: [], report: '' }); return true; },
     ended_badly: () => ask.has('crashed'), shelf_news: () => (ask.has('shelf') ? [ask.get('shelf'), 'C:\\Users\\you\\AppData\\Roaming\\Kura'] : null), page_problem: () => null,
     last_good_copy: () => ask.has('empty') ? null : new Date(2026, 11, 15, 8, 20).valueOf(),
