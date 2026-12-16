@@ -98,8 +98,14 @@ pub fn install(desktop: bool) -> Result<(), String> {
         std::io::copy(&mut input, &mut output)?;
         output.sync_all()
     };
-    copy().map_err(|e| format!("Couldn't copy Kura. {e}"))?;
-    close_open(&exe)?;
+    if let Err(e) = copy() {
+        let _ = std::fs::remove_file(&fresh);
+        return Err(format!("Couldn't copy Kura. {e}"));
+    }
+    if let Err(e) = close_open(&exe) {
+        let _ = std::fs::remove_file(&fresh);
+        return Err(e);
+    }
     // The old copy may still be closing.
     let mut moved = std::fs::rename(&fresh, &exe);
     for _ in 0..40 {
