@@ -194,9 +194,12 @@ impl Core {
 
     fn write(&self, data: &Data) -> std::io::Result<()> {
         let tmp = self.dir.join(format!("kura-{}-{}.tmp", std::process::id(), now_ms() as u64));
-        write_new(&tmp, &serde_json::to_vec(data)?)?;
         let dest = self.dir.join("kura.json");
-        patiently(|| fs::rename(&tmp, &dest))
+        let done = write_new(&tmp, &serde_json::to_vec(data)?).and_then(|()| patiently(|| fs::rename(&tmp, &dest)));
+        if done.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        done
     }
 }
 

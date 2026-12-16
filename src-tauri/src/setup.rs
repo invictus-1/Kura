@@ -167,6 +167,17 @@ fn direct(file: &Path) -> bool {
         })
 }
 
+/// The shelf's own temporary files: kura-<pid>-<ms>.tmp, kura-<pid>-<ms>.bak.tmp and kura-choice-<ms>.tmp.
+fn temp_name(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let Some(n) = name.strip_prefix("kura-") else { return false };
+    if let Some(n) = n.strip_prefix("choice-").and_then(|n| n.strip_suffix(".tmp")) {
+        return digits(n);
+    }
+    let n = n.strip_suffix(".bak.tmp").or_else(|| n.strip_suffix(".tmp"));
+    n.and_then(|n| n.split_once('-')).is_some_and(|(a, b)| digits(a) && digits(b))
+}
+
 fn damaged_name(name: &str) -> bool {
     name.strip_prefix("kura-damaged-").and_then(|s| s.strip_suffix(".json")).is_some_and(|n| {
         let digits = n.strip_prefix("copy-").unwrap_or(n);
@@ -208,7 +219,7 @@ fn empty(data: &Path, shelf: bool, _admin: bool) -> String {
         return String::new();
     }
     let ours = |name: &str| {
-        ["cache", "covers", "kura.json", "kura.json.bak", "kura.json.tmp", "kura.json.bak.tmp"].contains(&name) || damaged_name(name)
+        ["cache", "covers", "kura.json", "kura.json.bak", "kura.json.tmp", "kura.json.bak.tmp"].contains(&name) || damaged_name(name) || temp_name(name)
     };
     // None: the folder can't be looked into.
     let mine = || -> Option<Vec<PathBuf>> {
@@ -591,4 +602,16 @@ fn both_modes_stop_before_a_linked_root() {
     for bad in [r"relative", r"Q:\Sample\..\Local", r"Q:\Sample. \Local", r"Q:\", r"\\server\share\App"] {
         assert!(!removal_chain(Path::new(bad), |_| true));
     }
+}
+
+#[test]
+fn the_uninstaller_knows_the_shelfs_temporary_files() {
+    let data = std::env::temp_dir().join(format!("kura-leftover-{}-{}", std::process::id(), crate::now_ms() as u64));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("kura.json"), "{}").unwrap();
+    std::fs::write(data.join("kura-123-456.tmp"), "{\"games\":[{\"path\":\"secret\"}]}").unwrap();
+    let said = empty(&data, true, false);
+    eprintln!("SAID: {said:?} TMP LEFT: {} FOLDER LEFT: {}", data.join("kura-123-456.tmp").exists(), data.exists());
+    assert!(said.is_empty() && !data.exists());
+    assert!(temp_name("kura-1-2.bak.tmp") && temp_name("kura-choice-9.tmp") && !temp_name("kura-notes.tmp") && !temp_name("kura-1-x.tmp"));
 }
