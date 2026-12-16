@@ -214,6 +214,21 @@ fn only_cloud_placeholders_pass_for_shortcuts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_linked_problems_folder_loses_only_its_link() {
+    let dir = std::env::temp_dir().join(format!("kura-problems-{}-{}", std::process::id(), crate::now_ms() as u64));
+    let (home, real) = (dir.join("home"), dir.join("real"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join("problems.txt"), "made up").unwrap();
+    let link = home.join("Problems");
+    assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&real).output().unwrap().status.success());
+    assert!(forget_problems(&home, false));
+    assert!(std::fs::symlink_metadata(&link).is_err(), "the link is gone");
+    assert!(real.join("problems.txt").exists(), "what it leads to stays");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The shelf's own temporary files: kura-<pid>-<ms>.tmp, kura-<pid>-<ms>.bak.tmp and kura-choice-<ms>.tmp.
 fn temp_name(name: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
@@ -240,7 +255,10 @@ fn forget_problems(home: &Path, _admin: bool) -> bool {
     let dir = home.join("Problems");
     let gone = || FILES.iter().all(|f| std::fs::symlink_metadata(dir.join(f)).is_err());
     if !direct(&dir) {
-        return false;
+        // Problems itself is a link in Kura's own folder: only the link goes, never what it leads to.
+        use std::os::windows::fs::MetadataExt;
+        let link = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_attributes() & 0x400 != 0);
+        return link && direct(home) && std::fs::remove_dir(&dir).or_else(|_| std::fs::remove_file(&dir)).is_ok();
     }
     // Another program may be reading one of them, so this is tried for a moment.
     for wait in [0, 250, 250, 500] {
@@ -592,7 +610,8 @@ mod tests {
         for f in ["Problems", "covers", "cache"] {
             link(&data.join(f), &other.join(f));
         }
-        assert!(!forget_problems(&data, true) && empty(&data, true, true).is_empty());
+        assert!(forget_problems(&data, true) && empty(&data, true, true).is_empty());
+        assert!(fs::symlink_metadata(data.join("Problems")).is_err(), "only the link went");
         for f in ["Problems/problems.txt", "covers/x", "cache/covers/x"] {
             assert!(other.join(f).exists(), "{f}");
         }
