@@ -548,7 +548,39 @@ fn safe_name(n: &str) -> String {
 
 /// Whether a file is already there with exactly these bytes.
 fn same_file(path: &Path, data: &[u8]) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64) && fs::read(path).is_ok_and(|b| b == data)
+    use std::io::Read;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    let Ok(f) = fs::File::options().read(true).custom_flags(0x00200000).open(path) else { return false };
+    let mut b = Vec::new();
+    f.metadata().is_ok_and(|m| m.is_file() && m.file_attributes() & 0x400 == 0 && m.len() == data.len() as u64)
+        && f.take(data.len() as u64 + 1).read_to_end(&mut b).is_ok() && b == data
+}
+
+/// Reserve the name at the write itself. A concurrent export can win the
+/// free name, in which case the caller tries the next number.
+fn reserve_picture(path: &Path, data: &[u8]) -> std::io::Result<bool> {
+    use std::io::Write;
+    match fs::File::create_new(path) {
+        Ok(mut f) => f.write_all(data).map(|()| true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || fs::symlink_metadata(path).is_ok() => Ok(same_file(path, data)),
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn competing_picture_exports() {
+    let dir = std::env::temp_dir().join(format!("kura-race-{}-{}", std::process::id(), crate::now_ms()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("two.bin");
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| reserve_picture(&file, b"A").unwrap());
+        let b = s.spawn(|| reserve_picture(&file, b"B").unwrap());
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert_ne!(a, b);
+    let first = if a { b"A" } else { b"B" };
+    assert_eq!(fs::read(&file).unwrap(), first);
+    assert!(reserve_picture(&file, first).unwrap());
 }
 
 /// Writes the pictures (the original bytes, never re-encoded) straight into dir, no subfolders.
@@ -593,19 +625,15 @@ pub fn export(
         let x = &e.out_ext;
         let mut out = dir.join(format!("{n}{x}"));
         let mut k = 2;
-        let there = loop {
-            let same = same_file(&out, &data);
-            if used.insert(out.to_string_lossy().to_lowercase()) && (same || !out.exists()) {
-                break same;
+        loop {
+            if used.insert(out.to_string_lossy().to_lowercase()) && reserve_picture(&out, &data).map_err(|e| {
+                trouble::no_copy(&e);
+                format!("Couldn't write {}: {e}", out.display())
+            })? {
+                break;
             }
             out = dir.join(format!("{n} ({k}){x}"));
             k += 1;
-        };
-        if !there {
-            fs::write(&out, data).map_err(|e| {
-                trouble::no_copy(&e);
-                format!("Couldn't write {}: {e}", out.display())
-            })?;
         }
         written += 1;
     }
