@@ -25,7 +25,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Condvar, Mutex, MutexGuard, OnceLock,
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -1068,11 +1068,36 @@ fn writer_gate_soon(name: &str) -> Option<std::os::windows::io::OwnedHandle> {
     None
 }
 
-/// Kura was asked to close. A start that reaches it from now on would go with it, so it's kept
-/// here, and Kura opens again for it once it has closed. Asking to close anew forgets an older one:
-/// the person may have chosen to stay in Kura then.
-static CLOSING: AtomicBool = AtomicBool::new(false);
-static AGAIN: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
+/// The last start that reached this Kura, and when. One that came after Kura was asked to close
+/// would go with it, so Kura opens again for it once it has closed. An older one is forgotten: it
+/// got its window.
+static AGAIN: Mutex<Option<(u32, Vec<String>, String)>> = Mutex::new(None);
+
+/// When Windows was last asked to close the window, or 0. Taken as the message arrives
+/// (`trouble::at_sign_out`): when Kura is busy, Windows hands it a later start before that message.
+pub static ASKED_TO_CLOSE: AtomicU32 = AtomicU32::new(0);
+
+/// Whether the start came after the close was asked for. The clock starts over every 49 days.
+fn came_after(start: u32, close: u32) -> bool {
+    start.wrapping_sub(close) as i32 >= 0
+}
+
+/// Asked to close: forgets a start from before that.
+fn closing() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetMessageTime;
+    // Kura's own X doesn't go through Windows' message, so it leaves no time there.
+    let asked = match ASKED_TO_CLOSE.swap(0, Ordering::SeqCst) {
+        0 => unsafe { GetMessageTime() as u32 },
+        at => at,
+    };
+    lock(&AGAIN).take_if(|(start, ..)| !came_after(*start, asked));
+}
+
+#[test]
+fn a_start_before_the_close_stays_closed() {
+    assert!(came_after(101, 100) && came_after(100, 100) && came_after(3, u32::MAX));
+    assert!(!came_after(100, 101) && !came_after(u32::MAX, 3));
+}
 
 /// Takes in what is already on its way, then lets go of "Kura is running": a later start opens its
 /// own Kura, which waits for this one to be gone.
@@ -1085,7 +1110,7 @@ fn stop_taking_starts(app: &AppHandle) {
 
 fn open_again() {
     use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
-    let Some((args, cwd)) = lock(&AGAIN).take() else { return };
+    let Some((_, args, cwd)) = lock(&AGAIN).take() else { return };
     let Ok(exe) = std::env::current_exe() else { return };
     let mut new = std::process::Command::new(exe);
     new.args(args.into_iter().skip(1));
@@ -1140,9 +1165,8 @@ fn main() {
     if test_data().is_none() {
         // Must come first: a second start brings the open window forward instead.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            if CLOSING.load(Ordering::SeqCst) {
-                *lock(&AGAIN) = Some((argv.clone(), cwd.clone()));
-            }
+            let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
+            *lock(&AGAIN) = Some((now, argv.clone(), cwd.clone()));
             if let Some(w) = app.get_webview_window("main") {
                 // Also a window that is still hidden: the person asked for Kura, so it shows now.
                 placement::show(&w);
@@ -1157,8 +1181,7 @@ fn main() {
         // Full screen belongs to a picture. Save the normal rectangle on an ordinary close.
         builder = builder.on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                *lock(&AGAIN) = None;
-                CLOSING.store(true, Ordering::SeqCst);
+                closing();
                 placement::remember(window.app_handle());
             }
         });

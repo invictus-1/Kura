@@ -218,7 +218,7 @@ pub fn quietly<T>(start: impl FnOnce() -> T) -> T {
     result
 }
 
-/// Windows signs out or shuts down, and ends Kura without its usual way out. Call on the main thread.
+/// Windows signs out or shuts down, and ends Kura without its usual way out. Also notes when the window was asked to close. Call on the main thread.
 pub fn at_sign_out(hwnd: *mut std::ffi::c_void) {
     use std::ffi::c_void;
     type SubclassProc = unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize;
@@ -228,7 +228,11 @@ pub fn at_sign_out(hwnd: *mut std::ffi::c_void) {
         fn DefSubclassProc(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
     }
     unsafe extern "system" fn heard(hwnd: *mut c_void, msg: u32, w: usize, l: isize, _: usize, _: usize) -> isize {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageTime, WM_CLOSE};
         const WM_ENDSESSION: u32 = 0x16;
+        if msg == WM_CLOSE {
+            crate::ASKED_TO_CLOSE.store(GetMessageTime() as u32, std::sync::atomic::Ordering::SeqCst);
+        }
         if msg == WM_ENDSESSION && w != 0 {
             problems::finish();
         }
