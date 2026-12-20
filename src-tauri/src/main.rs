@@ -1014,7 +1014,7 @@ fn setup_window(mode: setup::Mode) {
             let profile = setup::SetupProfile::create()?;
             let path = profile.path.clone();
             app.manage(profile);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("setup.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("setup.html".into()))
                 .title(if mode == setup::Mode::Uninstall { "Uninstall Kura" } else { "Kura Setup" })
                 .inner_size(860.0, 540.0)
                 .resizable(false)
@@ -1026,6 +1026,9 @@ fn setup_window(mode: setup::Mode) {
                 .background_color(Color(18, 14, 18, 255))
                 .data_directory(path)
                 .build()?;
+            if let Ok(hwnd) = window.hwnd() {
+                trouble::opens_no_menu(hwnd.0);
+            }
             show_soon(app.handle());
             Ok(())
         })
@@ -1221,6 +1224,7 @@ fn main() {
                 let window = window.build()?;
                 if let Ok(hwnd) = window.hwnd() {
                     trouble::at_sign_out(hwnd.0);
+                    trouble::opens_no_menu(hwnd.0);
                 }
                 show_soon(app.handle());
                 Ok(())

@@ -218,6 +218,28 @@ pub fn quietly<T>(start: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Keeps Alt from opening the window's hidden menu, in Kura and in its setup. Call on the main thread.
+pub fn opens_no_menu(hwnd: *mut std::ffi::c_void) {
+    use std::ffi::c_void;
+    type SubclassProc = unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize;
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(hwnd: *mut c_void, proc: SubclassProc, id: usize, data: usize) -> i32;
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+    }
+    unsafe extern "system" fn heard(hwnd: *mut c_void, msg: u32, w: usize, l: isize, _: usize, _: usize) -> isize {
+        const WM_SYSCOMMAND: u32 = 0x112;
+        const SC_KEYMENU: usize = 0xF100;
+        // Alt or F10 alone would open a menu nobody sees: the page then waits for it, and the next key is lost.
+        // Alt+Space, which has the space with it, still opens the one to move the window with.
+        if msg == WM_SYSCOMMAND && w & 0xFFF0 == SC_KEYMENU && l == 0 {
+            return 0;
+        }
+        DefSubclassProc(hwnd, msg, w, l)
+    }
+    unsafe { SetWindowSubclass(hwnd, heard, 2, 0) };
+}
+
 /// Windows signs out or shuts down, and ends Kura without its usual way out. Also notes when the window was asked to close. Call on the main thread.
 pub fn at_sign_out(hwnd: *mut std::ffi::c_void) {
     use std::ffi::c_void;
