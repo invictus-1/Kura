@@ -109,8 +109,9 @@ test('a favorite redraws its own box and no other', async () => {
   const shown = () => page.js('S.grid.items.map((g) => g.name).join()').split(',');
   const [one, two] = [box('Game 01'), box('Game 02')], many = page.all('.kr-card').length;
   await page.js('patch(S.games[0].path, { favorite: true })');
-  assert.equal(box('Game 02'), two);
-  assert.notEqual(box('Game 01'), one);
+  // Yes or no only: for two different elements Node would write out the whole page, over and over, until the memory is full.
+  assert.ok(box('Game 02') === two, 'another box was drawn again');
+  assert.ok(box('Game 01') !== one, 'its own box was not drawn again');
   assert.equal(page.all('.kr-card').length, many);
   // In an order it changes, the game moves.
   page.js('S.set.sort = "favorite"; drawShelf()');
