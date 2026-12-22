@@ -509,8 +509,11 @@ fn running(exe: &Path) -> Option<Vec<u32>> {
             if e.th32ProcessID != std::process::id() && String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase() == name {
                 let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
                 if p.is_null() {
-                    CloseHandle(snap);
-                    return None;
+                    // Another person's Kura, in a sign-in of their own. Everyone has their own copy, so it isn't this one.
+                    if !elsewhere(e.th32ProcessID) {
+                        CloseHandle(snap);
+                        return None;
+                    }
                 } else {
                     let (mut buf, mut n) = ([0u16; 1024], 1024u32);
                     if QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n) == 0 {
@@ -534,6 +537,34 @@ fn running(exe: &Path) -> Option<Vec<u32>> {
     Some(ids)
 }
 
+/// Whether a program belongs to another sign-in than this one. No if Windows doesn't say. ProcessIdToSessionId is refused
+/// for the very programs this is about, and this list isn't.
+fn elsewhere(id: u32) -> bool {
+    #[repr(C)]
+    struct Process {
+        session: u32,
+        id: u32,
+        name: *const u16,
+        user: *const std::ffi::c_void,
+    }
+    #[link(name = "wtsapi32")]
+    extern "system" {
+        fn WTSEnumerateProcessesW(server: *const std::ffi::c_void, reserved: u32, version: u32, list: *mut *mut Process, count: *mut u32) -> BOOL;
+        fn WTSFreeMemory(list: *mut Process);
+    }
+    let (mut list, mut count) = (std::ptr::null_mut(), 0);
+    unsafe {
+        if WTSEnumerateProcessesW(std::ptr::null(), 0, 1, &mut list, &mut count) == 0 || list.is_null() {
+            return false;
+        }
+        let all = std::slice::from_raw_parts(list, count as usize);
+        let session = |id: u32| all.iter().find(|p| p.id == id).map(|p| p.session);
+        let other = session(id).zip(session(std::process::id())).is_some_and(|(theirs, ours)| theirs != ours);
+        WTSFreeMemory(list);
+        other
+    }
+}
+
 /// Asks windows to close, as their X button would. Only windows Alt+Tab would show: Tauri keeps a
 /// helper window, and closing that one leaves the app running with no window.
 fn ask_to_close(ids: &[u32]) {
@@ -548,6 +579,14 @@ fn ask_to_close(ids: &[u32]) {
         1
     }
     unsafe { EnumWindows(Some(each), &ids as *const &[u32] as LPARAM) };
+}
+
+/// services.exe runs beside the sign-ins, and Windows lets no ordinary program look at it: the same as another person's Kura.
+#[test]
+fn a_program_of_another_sign_in_is_not_in_the_way() {
+    assert!(running(Path::new(r"C:\Made up\services.exe")).is_some_and(|ids| ids.is_empty()));
+    // One of this sign-in that can't be looked at still counts as "can't tell". csrss.exe runs in each of them.
+    assert!(raised() || running(Path::new(r"C:\Made up\csrss.exe")).is_none());
 }
 
 #[cfg(test)]
