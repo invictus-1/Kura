@@ -276,9 +276,28 @@ fn shelf_options(core: State<'_, Arc<Core>>) -> Option<[ShelfPreview; 2]> {
 
 fn write_new(path: &Path, raw: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut out = fs::File::options().create_new(true).write(true).open(path)?;
-    out.write_all(raw)?;
-    out.sync_all()
+    fill(fs::File::create_new(path)?, path, |f| f.write_all(raw).and_then(|()| f.sync_all()))
+}
+
+/// Fills a file the caller just made. If that fails it goes again: half a file must not stay under its name.
+pub fn fill(mut file: fs::File, path: &Path, write: impl FnOnce(&mut fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let done = write(&mut file);
+    drop(file);
+    if done.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    done
+}
+
+#[test]
+fn a_file_that_cannot_be_filled_goes_again() {
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("kura-fill-{}-{}", std::process::id(), now_ms()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("cg12.png");
+    let full = |f: &mut fs::File| f.write_all(b"cg1").and_then(|()| Err(std::io::Error::from_raw_os_error(112)));
+    assert_eq!(fill(fs::File::create_new(&path).unwrap(), &path, full).unwrap_err().raw_os_error(), Some(112));
+    assert!(!path.exists());
 }
 
 fn choose(dir: &Path, versions: &Candidates, older: bool) -> std::io::Result<Data> {
@@ -842,12 +861,15 @@ fn save_image(core: State<'_, Arc<Core>>, set: u64, index: usize, dest: String) 
 fn save_picture(dest: String, ext: &str, data: &[u8]) -> Result<String, String> {
     let mut out = PathBuf::from(dest);
     let result = if out.to_string_lossy().to_lowercase().ends_with(ext) {
-        fs::write(&out, data)
+        // Beside it first: a full disk must not cost the picture that is there.
+        let tmp = out.with_file_name(format!("kura-{}-{}.tmp", std::process::id(), now_ms() as u64));
+        write_new(&tmp, data).and_then(|()| patiently(|| fs::rename(&tmp, &out)).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        }))
     } else {
         // The save dialog never asked about replacing this other name.
-        use std::io::Write;
         out = PathBuf::from(format!("{}{}", out.to_string_lossy(), ext));
-        fs::File::create_new(&out).and_then(|mut f| f.write_all(data))
+        write_new(&out, data)
     };
     result.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -1407,6 +1429,22 @@ mod tests {
         assert!(saved.is_err());
         assert_eq!(save_picture(path("New"), ".png", b"copy").unwrap(), path("New.png"));
         assert_eq!(save_picture(path("Sky.PNG"), ".png", b"copy").unwrap(), path("Sky.PNG"));
+    }
+
+    /// The old picture has a second name here. Written into, it would change under both.
+    #[test]
+    fn saving_over_a_picture_never_writes_into_it() {
+        let dir = std::env::temp_dir().join(format!("kura-over-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let (file, second) = (dir.join("Dawn.png"), dir.join("second name.png"));
+        fs::write(&file, b"old").unwrap();
+        fs::hard_link(&file, &second).unwrap();
+        save_picture(file.to_string_lossy().into_owned(), ".png", b"new").unwrap();
+        assert_eq!((fs::read(&file).unwrap(), fs::read(&second).unwrap()), (b"new".to_vec(), b"old".to_vec()));
+        // A folder has the name: said, and nothing is left behind.
+        fs::create_dir(dir.join("taken.png")).unwrap();
+        assert!(save_picture(dir.join("taken.png").to_string_lossy().into_owned(), ".png", b"new").is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     }
 
     #[test]

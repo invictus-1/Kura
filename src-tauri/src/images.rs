@@ -561,7 +561,7 @@ fn same_file(path: &Path, data: &[u8]) -> bool {
 fn reserve_picture(path: &Path, data: &[u8]) -> std::io::Result<bool> {
     use std::io::Write;
     match fs::File::create_new(path) {
-        Ok(mut f) => f.write_all(data).map(|()| true),
+        Ok(f) => crate::fill(f, path, |f| f.write_all(data)).map(|()| true),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || fs::symlink_metadata(path).is_ok() => Ok(same_file(path, data)),
         Err(e) => Err(e),
     }
