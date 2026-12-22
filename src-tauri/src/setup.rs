@@ -382,9 +382,26 @@ pub fn sweep() {
     let exe = dir().join(EXE);
     if !direct(&exe) { return; }
     if std::fs::remove_file(&exe).is_err() {
-        let _ = std::fs::rename(&exe, std::env::temp_dir().join(format!("kura-uninstalled-{}.tmp", std::process::id())));
+        move_away(&exe, &[std::env::temp_dir(), env("LOCALAPPDATA").join("Temp")]);
     }
     let _ = std::fs::remove_dir(dir());
+}
+
+/// Into the first of these folders that takes it. Someone's Temp can be on another drive, and a running program can't go there.
+fn move_away(exe: &Path, to: &[PathBuf]) {
+    let name = format!("kura-uninstalled-{}.tmp", std::process::id());
+    let _ = to.iter().any(|dir| std::fs::rename(exe, dir.join(&name)).is_ok());
+}
+
+#[test]
+fn a_program_that_cannot_go_to_temp_goes_beside_it() {
+    let dir = std::env::temp_dir().join(format!("kura-away-{}-{}", std::process::id(), crate::now_ms() as u64));
+    std::fs::create_dir_all(dir.join("near")).unwrap();
+    let exe = dir.join(EXE);
+    std::fs::write(&exe, "x").unwrap();
+    // Not there stands for "on another drive": moving fails the same way.
+    move_away(&exe, &[dir.join("far"), dir.join("near")]);
+    assert!(!exe.exists() && std::fs::read_dir(dir.join("near")).unwrap().count() == 1);
 }
 
 /// The setup runs from the Downloads folder, where anything could lie beside it: DLLs only come from Windows.
