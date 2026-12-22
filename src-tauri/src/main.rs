@@ -95,6 +95,11 @@ impl Jobs {
         jobs
     }
 
+    /// Nothing waits any more.
+    fn quiet(&self) -> bool {
+        lock(&self.q).is_empty()
+    }
+
     fn push(&self, job: Job) {
         let dropped = {
             let mut q = lock(&self.q);
@@ -837,7 +842,7 @@ fn initial_arg() -> Option<String> {
 // ------------------------------------------------------------------ image commands
 
 #[tauri::command(async)]
-fn open_images(app: AppHandle, core: State<'_, Arc<Core>>, path: String) -> Result<images::SetView, String> {
+fn open_images(app: AppHandle, core: State<'_, Arc<Core>>, path: String, sizes_first: Option<bool>) -> Result<images::SetView, String> {
     let id = core.next_set.fetch_add(1, Ordering::SeqCst);
     let set = Arc::new(guarded(|| images::scan(Path::new(&path), id))?);
     let view = set.view();
@@ -857,7 +862,15 @@ fn open_images(app: AppHandle, core: State<'_, Arc<Core>>, path: String) -> Resu
     let core = core.inner().clone();
     std::thread::spawn(move || {
         let open = || lock(&core.images).as_ref().is_some_and(|s| s.id == id);
-        let sizes = set.read_sizes(open);
+        // Only the captions need the sizes, unless the pictures stand in that order. On a hard disk they must not hold up
+        // the pictures on the screen, so those come first, and then two threads are enough.
+        let first = sizes_first.unwrap_or(false);
+        let mut calm = if first { 2 } else { 0 };
+        while calm < 2 && open() {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            calm = if core.jobs.quiet() { calm + 1 } else { 0 };
+        }
+        let sizes = set.read_sizes(if first { 0 } else { 2 }, open);
         if open() {
             let _ = app.emit("image-sizes", serde_json::json!({ "set": id, "sizes": sizes }));
         }

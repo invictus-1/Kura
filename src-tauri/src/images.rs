@@ -226,12 +226,19 @@ impl ImageSet {
         ok(w, h)
     }
 
-    /// Every picture's size. Stops looking once `wanted` says the game was closed.
-    pub fn read_sizes(&self, wanted: impl Fn() -> bool + Sync) -> Vec<[u32; 2]> {
-        self.entries
-            .par_iter()
-            .map(|e| if !wanted() { [0, 0] } else { guarded(|| Ok(self.read_size(e))).ok().flatten().map(|(w, h)| [w, h]).unwrap_or([0, 0]) })
-            .collect()
+    /// Every picture's size, read by so many threads, 0 for all there are. Stops looking once `wanted` says the game
+    /// was closed.
+    pub fn read_sizes(&self, threads: usize, wanted: impl Fn() -> bool + Sync) -> Vec<[u32; 2]> {
+        let read = || {
+            self.entries
+                .par_iter()
+                .map(|e| if !wanted() { [0, 0] } else { guarded(|| Ok(self.read_size(e))).ok().flatten().map(|(w, h)| [w, h]).unwrap_or([0, 0]) })
+                .collect()
+        };
+        match (threads > 0).then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build()) {
+            Some(Ok(few)) => few.install(read),
+            _ => read(),
+        }
     }
 
     /// The folder holding the game's exe: above www, img or Data when one of those was opened.
@@ -652,6 +659,22 @@ mod tests {
     }
 
     #[test]
+    fn sizes_are_read_by_few_when_nobody_waits_for_them() {
+        let dir = std::env::temp_dir().join(format!("kura-sizes-{}-{}", std::process::id(), crate::now_ms()));
+        fs::create_dir_all(&dir).unwrap();
+        for i in 1..=40u32 {
+            image::RgbImage::new(i, 7).save(dir.join(format!("cg{i}.png"))).unwrap();
+        }
+        let set = scan(&dir, 1).unwrap();
+        for (threads, most) in [(0, usize::MAX), (2, 2)] {
+            let by = Mutex::new(HashSet::new());
+            let sizes = set.read_sizes(threads, || lock(&by).insert(std::thread::current().id()) || true);
+            assert_eq!(sizes, (1..=40).map(|i| [i, 7]).collect::<Vec<_>>());
+            assert!(lock(&by).len() <= most, "{} threads", lock(&by).len());
+        }
+    }
+
+    #[test]
     fn export_never_overwrites() {
         let dir = std::env::temp_dir().join(format!("kura-export-{}", std::process::id()));
         let game = dir.join("game");
@@ -687,7 +710,7 @@ mod tests {
             let scan_t = t.elapsed();
             let v = set.view();
             let t2 = std::time::Instant::now();
-            let sizes = set.read_sizes(|| true);
+            let sizes = set.read_sizes(0, || true);
             let unknown = sizes.iter().filter(|s| s[0] == 0).count();
             println!(
                 "== {} | {} | {} images in {} folders | scan {scan_t:?} sizes {:?} ({unknown} unknown) | {} | notes {:?}",
