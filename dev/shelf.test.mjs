@@ -5,6 +5,40 @@ import { openPage, tick } from './page.mjs';
 const names = Array.from({ length: 24 }, (_, i) => `Game ${String(i + 1).padStart(2, '0')}`);
 const said = (page) => page.$('status-left').textContent;
 
+test('a double-click starts the game its first click was on', async () => {
+  const page = await openPage({ games: names });
+  const place = (e) => e.style.transform.match(/[\d.]+/g).map(Number);
+  const under = ([x, y]) => page.all('.kr-card').find((e) => { const [a, b] = place(e); return x >= a && x < a + parseFloat(e.style.width) && y >= b && y < b + parseFloat(e.style.height); });
+  const fifth = page.all('.kr-card').find((e) => e.dataset.path.endsWith('Game 05'));
+  const [x, y] = place(fifth), spot = [x + 60, y + 60];
+  page.fire(fifth, 'click', { detail: 1 });
+  assert.equal(page.$('detail').hidden, false);
+  // The panel takes its place from the shelf, so another box is there now.
+  page.$('canvas').clientWidth -= 344;
+  page.resize();
+  const now = under(spot);
+  assert.notEqual(now.dataset.path, fifth.dataset.path);
+  page.fire(now, 'click', { detail: 2 });
+  page.fire(now, 'dblclick', { detail: 2 });
+  assert.deepEqual(page.asks('play').map((a) => a.path), ['D:\\Games\\Game 05']);
+  assert.equal(page.js('S.sel'), 'D:\\Games\\Game 05');
+});
+
+test('a second click that falls on the panel presses nothing there', async () => {
+  const page = await openPage({ games: names });
+  page.fire(page.all('.kr-card')[3], 'click', { detail: 1 });
+  const favorite = page.button('Favorite', page.$('detail'));
+  page.fire(favorite, 'click', { detail: 2 });
+  page.fire(favorite, 'dblclick', { detail: 2 });
+  assert.deepEqual([page.asks('play').length, page.asks('patch_game').length], [1, 0]);
+  // Clicking quickly in the panel itself still counts each time.
+  const plus = () => page.$('detail').querySelector('[aria-label="One more play"]');
+  page.fire(plus(), 'click', { detail: 1 });
+  page.fire(plus(), 'click', { detail: 2 });
+  await tick(5);
+  assert.equal(page.asks('patch_game').length, 2);
+});
+
 test('a shelf that could not be saved is said until it is', async () => {
   const page = await openPage({ games: names });
   page.tell('save-failed', 'the disk is full');

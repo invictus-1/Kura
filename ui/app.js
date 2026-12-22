@@ -429,10 +429,17 @@ function factFor(g) {
 function gameHandlers(g) {
   return {
     onclick: () => select(g.path),
-    ondblclick: () => play(g.path),
     oncontextmenu: (e) => { e.preventDefault(); select(g.path); gameMenu(e.clientX, e.clientY, g); },
   };
 }
+
+// A double-click plays the game its first click was on. That click opens the panel and the boxes move, so the second
+// can fall on another game or on a button of the panel. It belongs to the first, and does nothing there.
+let clicked = null;
+$('main').addEventListener('click', (e) => {
+  if (e.detail === 1) clicked = e.target.closest('.kr-card__play') ? null : e.target.closest('[data-path]')?.dataset.path;
+  else if (e.detail === 2 && clicked) { e.stopPropagation(); play(clicked); }
+}, true);
 
 const mark = (g) => [g.favorite && el('span', { class: 'kin', title: 'Favorite' }, icon('star', 'star')), g.finished && el('span', { class: 'kin', title: 'Finished' }, icon('check'))];
 
