@@ -1268,6 +1268,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 // Also a window that is still hidden: the person asked for Kura, so it shows now.
                 placement::show(&w);
+                placement::unhide(&w);
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
