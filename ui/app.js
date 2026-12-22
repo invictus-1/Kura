@@ -217,6 +217,12 @@ async function beforeClose(event) {
   const wasInert = app.inert;
   app.inert = layer.inert = true;
   try {
+    if (S.exporting) {
+      if (!await T.dialog.confirm('Kura is still exporting pictures. Close and stop?', { title: 'Kura', kind: 'warning' })) return;
+      if (S.exporting) await invoke('cancel_export');
+      // The picture being written is finished first.
+      for (let i = 0; S.exporting && i < 50; i++) await new Promise((done) => setTimeout(done, 100));
+    }
     try {
       await finishChanges();
     } catch {

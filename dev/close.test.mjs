@@ -41,3 +41,18 @@ test('a failed last save leaves the window open when loss is declined', async()=
   await p.close()
   assert.equal(p.events.at(-1),'closed')
 })
+test('closing asks before it stops an export, and waits for the picture being written', async()=>{
+  let answer=false
+  const log=[]
+  const p=page(async name=>{
+    log.push(name)
+    if(name==='cancel_export')setTimeout(()=>{log.push('written');p.S.exporting=null},20)
+  },async()=>answer)
+  p.S.exporting={total:3}
+  await p.close()
+  assert.deepEqual([log,p.events],[[],['prevent']])
+  answer=true
+  await p.close()
+  assert.deepEqual(log,['cancel_export','written','finish_saves'])
+  assert.equal(p.events.at(-1),'closed')
+})
