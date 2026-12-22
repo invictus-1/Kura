@@ -6,7 +6,9 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 use rayon::prelude::*;
@@ -387,12 +389,16 @@ pub fn launch(exe: &Path) -> Result<(), String> {
     }
 }
 
+/// Two threads may make the same small cover at once: each has a temporary file of its own.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
 /// A cover scaled down once and kept on disk, so the grid never decodes a full-size picture.
 /// `stamp` is the cover's version on the shelf, so a cover on a drive that is asleep or away comes
 /// from the disk at once.
 pub fn cover_bytes(app_dir: &Path, src: &Path, stamp: u64) -> Result<Vec<u8>, String> {
     let cached = app_dir.join("cache").join("covers").join(format!("{:016x}-{stamp}.jpg", fnv(&src.to_string_lossy())));
-    if let Ok(b) = fs::read(&cached) {
+    // Whole from the first mark to the last: a full disk or a power cut can leave half of one, or nothing.
+    if let Some(b) = fs::read(&cached).ok().filter(|b| b.starts_with(&[0xFF, 0xD8]) && b.ends_with(&[0xFF, 0xD9])) {
         return Ok(b);
     }
     let mut data = images::read_capped(src, images::MAX_PICTURE)?;
@@ -406,6 +412,27 @@ pub fn cover_bytes(app_dir: &Path, src: &Path, stamp: u64) -> Result<Vec<u8>, St
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86)
         .encode_image(&img.to_rgb8())
         .map_err(|e| e.to_string())?;
-    let _ = fs::write(&cached, &out);
+    let tmp = cached.with_extension(format!("{}.tmp", NEXT.fetch_add(1, Ordering::Relaxed)));
+    let made = fs::File::create(&tmp).and_then(|f| crate::fill(f, &tmp, |f| f.write_all(&out)));
+    if made.is_ok() && fs::rename(&tmp, &cached).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
     Ok(out)
+}
+
+#[test]
+fn a_cut_off_small_cover_is_made_again() {
+    let dir = std::env::temp_dir().join(format!("kura-small-cover-{}-{}", std::process::id(), crate::now_ms()));
+    let small = dir.join("cache").join("covers");
+    fs::create_dir_all(&small).unwrap();
+    let src = dir.join("cover.png");
+    image::RgbImage::new(40, 30).save(&src).unwrap();
+    let whole = cover_bytes(&dir, &src, 1).unwrap();
+    let kept = fs::read_dir(&small).unwrap().next().unwrap().unwrap().path();
+    for left in [0, whole.len() / 2] {
+        fs::write(&kept, &whole[..left]).unwrap();
+        assert!(images::decode(&cover_bytes(&dir, &src, 1).unwrap()).is_ok(), "{left} bytes left");
+        assert_eq!(fs::read(&kept).unwrap(), whole);
+    }
+    assert_eq!(fs::read_dir(&small).unwrap().count(), 1);
 }
