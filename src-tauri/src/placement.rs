@@ -62,7 +62,8 @@ fn current(w: &WebviewWindow) -> Option<WINDOWPLACEMENT> {
     (unsafe { GetWindowPlacement(w.hwnd().ok()?.0.cast(), &mut p) } != 0).then_some(p)
 }
 
-pub fn remember(app: &AppHandle) {
+/// When Kura closes, and each time its window is left: at a shutdown Windows ends an open Kura without asking.
+pub fn remember(app: &AppHandle, closing: bool) {
     let Some(w) = app.get_webview_window("main") else { return };
     let Some(p) = current(&w) else { return };
     if !SHOWN.load(Ordering::Acquire) || p.showCmd == SW_HIDE as u32 { return; }
@@ -84,23 +85,33 @@ pub fn remember(app: &AppHandle) {
     }
     if w.is_fullscreen().unwrap_or(true) { return; }
     let Some(path) = state_file(app) else { return };
-    let Some(mut all) = load(&path) else { return };
+    keep(&path, &saved, closing);
+}
+
+/// `patient`: waits for a file another program holds. Not while someone works with Kura.
+fn keep(path: &std::path::Path, saved: &Place, patient: bool) {
+    let Some(mut all) = load(path) else { return };
+    let before = all.clone();
     let Some(root) = all.as_object_mut() else { return };
     let main = root.entry("main").or_insert_with(|| json!({}));
     let Some(fields) = main.as_object_mut() else { return };
     // Keep the previous plugin's file and keys, including any other window.
-    let Ok(Value::Object(values)) = serde_json::to_value(&saved) else { return };
+    let Ok(Value::Object(values)) = serde_json::to_value(saved) else { return };
     fields.extend(values);
     fields.insert("prev_x".into(), saved.x.into());
     fields.insert("prev_y".into(), saved.y.into());
     for (name, value) in [("decorated", false), ("fullscreen", false), ("visible", true)] {
         fields.entry(name).or_insert(value.into());
     }
+    if all == before { return; }
     let Some(dir) = path.parent() else { return };
     let tmp = dir.join(format!(".window-{}-{}.tmp", std::process::id(), crate::now_ms() as u64));
     if let Ok(bytes) = serde_json::to_vec_pretty(&all) {
         if std::fs::create_dir_all(dir).and_then(|_| crate::write_new(&tmp, &bytes)).is_ok() {
-            let _ = crate::patiently(|| std::fs::rename(&tmp, &path));
+            let put = || std::fs::rename(&tmp, path);
+            if (if patient { crate::patiently(put) } else { put() }).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
         }
     }
 }
@@ -183,6 +194,31 @@ pub fn unhide(w: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_place_is_written_only_when_it_changed_and_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("kura-place-{}-{}", std::process::id(), crate::now_ms()));
+        let path = dir.join(".window-state.json");
+        let mut place = Place { screen: None, x: 10, y: 20, width: 900, height: 600, minimized: false, maximized: false };
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(&path, r#"{"other":{"x":1}}"#).unwrap();
+        keep(&path, &place, true);
+        let all = load(&path).unwrap();
+        assert_eq!((decode(&all).as_ref(), &all["other"]["x"]), (Some(&place), &json!(1)));
+        // Write-protected, so a try to write it again would fail and leave its temporary file.
+        let marks = |on: bool| { let mut m = std::fs::metadata(&path).unwrap().permissions(); m.set_readonly(on); std::fs::set_permissions(&path, m).unwrap(); };
+        marks(true);
+        let since = std::time::Instant::now();
+        keep(&path, &place, true);
+        assert!(since.elapsed().as_millis() < 500, "the same place was written again");
+        place.x = 30;
+        keep(&path, &place, true);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        marks(false);
+        keep(&path, &place, true);
+        assert_eq!(decode(&load(&path).unwrap()), Some(place));
+    }
+
     #[test]
     fn round_two_window_reads_the_previous_plugin() {
         let p = decode(&json!({"main":{"x":0,"y":0,"width":1000,"height":600,"prev_x":130,"prev_y":24,"maximized":true}})).unwrap();

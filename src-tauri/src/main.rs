@@ -1278,11 +1278,13 @@ fn main() {
             }
         }));
         // Full screen belongs to a picture. Save the normal rectangle on an ordinary close.
-        builder = builder.on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+        builder = builder.on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
                 closing();
-                placement::remember(window.app_handle());
+                placement::remember(window.app_handle(), true);
             }
+            tauri::WindowEvent::Focused(false) => placement::remember(window.app_handle(), false),
+            _ => {}
         });
     }
     builder
