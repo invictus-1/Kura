@@ -458,13 +458,25 @@ const boardAt = (w) => Math.round(w * 0.75) + 14;
 /** Stable, so a game's spine looks the same every time. */
 const hash = (t) => { let h = 7; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return h; };
 
+/** The left edge of each cover, 3 by 14 dots, made once. A changed cover has a new address. */
+const EDGES = new Map();
+async function edge(url) {
+  const whole = await createImageBitmap(await (await fetch(url)).blob()); // unpacked beside the page, not in its way
+  DIMS.set(url, [whole.width, whole.height]);
+  const c = new OffscreenCanvas(3, 14).getContext('2d');
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(whole, 0, 0, whole.width * 0.3, whole.height, 0, 0, 3, 14);
+  whole.close();
+  EDGES.set(url, c.canvas);
+  return c.canvas;
+}
+
 /** A box seen from its side. Its colors are the cover's own left edge, stretched soft. */
 function spineEl(g) {
   const face = el('div', {}, el('canvas', { width: 3, height: 14 }), g.favorite && icon('star', 'star'), el('span', { class: 't' }, g.name), g.finished && icon('check'));
   if (g.cover) {
-    const img = new Image();
-    img.onload = () => { DIMS.set(img.src, [img.naturalWidth, img.naturalHeight]); const c = face.firstChild.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, img.naturalWidth * 0.3, img.naturalHeight, 0, 0, 3, 14); };
-    img.src = coverUrl(g);
+    const url = coverUrl(g), paint = (strip) => face.firstChild.getContext('2d').drawImage(strip, 0, 0);
+    if (EDGES.has(url)) paint(EDGES.get(url)); else edge(url).then(paint, () => {});
   } else face.style.background = `hsl(${hash(g.name) % 360} 26% 34%)`;
   const e = el('div', { class: 'spine', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', ...gameHandlers(g), onmouseenter: () => peek(g, e), onmouseleave: () => peek() }, face);
   e.style.setProperty('--h', 208 + (hash(g.path) % 5) * 9);

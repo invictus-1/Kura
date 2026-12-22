@@ -80,3 +80,14 @@ test('removed games can be put back in Settings', async () => {
   assert.equal(page.js('S.games.length'), 24);
   assert.doesNotMatch(page.$('layer').textContent, /Removed games: 1/);
 });
+
+test('a spine asks for its cover once', async () => {
+  const page = await openPage({ games: names, settings: { view: 'spines' } });
+  await tick(5);
+  const before = page.asked.length;
+  assert.equal(before, page.all('.spine').length);
+  page.js('drawShelf()');
+  await tick(5);
+  assert.equal(page.asked.length, before);
+  for (const e of page.all('.spine')) assert.equal(e.querySelector('canvas').drawn.length, 1);
+});
