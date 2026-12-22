@@ -163,7 +163,9 @@ function thumbMenu(x, y, pos) {
 
 async function saveImage(e) {
   const ext = e.o.slice(1);
-  const dest = await T.dialog.save({ title: 'Save decrypted image', defaultPath: `${e.n}${e.o}`, filters: [{ name: `${ext.toUpperCase()} image`, extensions: [ext] }] });
+  // Names in an archive can hold anything, and Windows looks up a path as soon as the box opens, also one on another PC.
+  const name = e.n.replace(/[\\/:*?"<>|\x00-\x1f\x7f-\x9f]/g, '_');
+  const dest = await T.dialog.save({ title: 'Save decrypted image', defaultPath: `${name}${e.o}`, filters: [{ name: `${ext.toUpperCase()} image`, extensions: [ext] }] });
   if (!dest) return;
   try { status(`Saved ${await invoke('save_image', { set: S.img.id, index: e.i, dest })}`, 'ok'); } catch (err) { status(String(err), 'bad'); }
 }
