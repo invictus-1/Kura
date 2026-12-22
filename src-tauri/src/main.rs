@@ -192,9 +192,17 @@ impl Core {
                 e.to_string()
             })
         };
-        self.unsaved.store(res.is_err() && !blocked, Ordering::Release);
-        if let (Err(e), Some(app)) = (res, self.app.get()) {
-            let _ = app.emit("save-failed", e);
+        let before = self.unsaved.swap(res.is_err() && !blocked, Ordering::AcqRel);
+        let Some(app) = self.app.get() else { return };
+        match res {
+            Err(e) => {
+                let _ = app.emit("save-failed", e);
+            }
+            // The page says that the last one failed until it hears this.
+            Ok(()) if before => {
+                let _ = app.emit("saved", ());
+            }
+            Ok(()) => {}
         }
     }
 

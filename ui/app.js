@@ -180,6 +180,7 @@ const S = {
   q: '', sel: null, pick: null, mode: 'shelf', grid: null, shelfScroll: 0,
   img: null, // { id, title, kind, root, cg_dir, folders, entries, sizes, folder, q, sel:Set, cursor, list }
   exporting: null,
+  unsaved: null, // why the shelf couldn't be saved, until it is
 };
 
 let saveTimer = 0, lastWrite = Promise.resolve(), closing = false;
@@ -242,7 +243,7 @@ const canDecrypt = (g) => S.set.pics && (g.engine === 'RPG Maker MV' || g.engine
 
 // ---------------------------------------------------------------- status bar
 
-let flashTimer = 0;
+let flashTimer = 0, said = []; // the message showing now, for 8 seconds
 function baseStatus() {
   if (S.mode === 'images' && S.img) {
     const n = S.img.sel.size;
@@ -252,11 +253,16 @@ function baseStatus() {
 }
 function status(text, kind, action) {
   clearTimeout(flashTimer);
-  const left = $('status-left');
-  left.className = kind || '';
-  left.replaceChildren(text || baseStatus());
-  if (action) left.append(el('button', { class: 'linkish', onclick: action.fn }, action.label));
+  said = text ? [text, kind, action] : [];
   if (text) flashTimer = setTimeout(() => status(), 8000);
+  drawStatus();
+}
+/** A shelf that isn't saved is said in front of everything else: no good news may cover it up. */
+function drawStatus() {
+  const [text, kind, action] = said, left = $('status-left');
+  left.className = S.unsaved ? 'bad' : kind || '';
+  left.replaceChildren([S.unsaved && `Couldn’t save the shelf: ${S.unsaved}`, text || baseStatus()].filter(Boolean).join(' · '));
+  if (action) left.append(el('button', { class: 'linkish', onclick: action.fn }, action.label));
   statusBox();
 }
 /** The status bubble is only there while it has something to say. */
@@ -687,7 +693,7 @@ function renderShelf() {
   renderBar();
   drawShelf();
   renderDetail();
-  status();
+  drawStatus();
 }
 
 function markSelection() {
@@ -797,7 +803,7 @@ async function removeGame(path) {
   const g = game(path);
   applySnapshot(await invoke('hide_game', { path, hidden: true }));
   renderShelf();
-  status(`Removed ${g ? g.name : 'the game'} from the shelf. Its files are untouched.`, '', { label: 'Undo', fn: async () => { applySnapshot(await invoke('hide_game', { path, hidden: false })); renderShelf(); } });
+  status(`Removed ${g ? g.name : 'the game'} from the shelf. Its files are untouched.`, '', { label: 'Undo', fn: async () => { applySnapshot(await invoke('hide_game', { path, hidden: false })); status(); renderShelf(); } });
 }
 
 function gameMenu(x, y, g) {
@@ -836,7 +842,7 @@ function dropFolder({ paths: [path] = [], position }) {
     if (S.libs.some((l) => bare(l.path) === bare(path))) return go(S.libs.find((l) => bare(l.path) === bare(path)).path);
     await addLibrary(path);
     const lib = S.libs.find((l) => bare(l.path) === bare(path));
-    if (lib) status(`Added ${lib.name} as a library`, 'ok', { label: 'Undo', fn: async () => { applySnapshot(await invoke('remove_library', { path: lib.path })); S.set.lib = 'home'; saveSettings(); renderShelf(); } });
+    if (lib) status(`Added ${lib.name} as a library`, 'ok', { label: 'Undo', fn: async () => { applySnapshot(await invoke('remove_library', { path: lib.path })); S.set.lib = 'home'; saveSettings(); status(); renderShelf(); } });
   };
   if (!S.set.pics) return add();
   menu((position?.x || 0) / devicePixelRatio, (position?.y || 0) / devicePixelRatio, [
@@ -863,7 +869,7 @@ function libMenu(x, y, lib) {
       status(`Removed ${lib.name}. Its files are untouched.`, '', { label: 'Undo', fn: async () => {
         applySnapshot(await invoke('add_library', { path: lib.path }));
         applySnapshot(await invoke('rename_library', { path: lib.path, name: lib.name }));
-        renderShelf(); rescan();
+        status(); renderShelf(); rescan();
       } });
     } },
   ]);
@@ -1080,8 +1086,9 @@ listen('tauri://drag-drop', (ev) => { if (!choosingShelf) dropFolder(ev.payload 
 listen('save-failed', (ev) => {
   const news = $('shelf-news');
   // It says the same already.
-  if (news.hidden || news.dataset.what !== 'locked') status(`Couldn’t save the shelf: ${ev.payload}`, 'bad');
+  if (news.hidden || news.dataset.what !== 'locked') { S.unsaved = ev.payload; drawStatus(); }
 });
+listen('saved', () => { S.unsaved = null; drawStatus(); });
 
 /** What Kura was started with: a game folder, or --settings from the suite's hub. */
 function openArg(arg) {
