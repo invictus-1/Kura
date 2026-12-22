@@ -81,6 +81,47 @@ test('removed games can be put back in Settings', async () => {
   assert.doesNotMatch(page.$('layer').textContent, /Removed games: 1/);
 });
 
+test('quick clicks on + all count, in their order', async () => {
+  let wait = 40;
+  const kept = [];
+  const page = await openPage({ games: names, answers: { patch_game: async ({ path, patch }) => { await tick(wait -= 10); kept.push(patch.plays); return { ...page.shelf[0], path, plays: patch.plays }; } } });
+  page.js('select(S.games[0].path)');
+  const plus = () => page.$('detail').querySelector('[aria-label="One more play"]');
+  for (let i = 0; i < 3; i++) page.click(plus());
+  assert.match(page.$('detail').querySelector('.stepper').textContent, /3/);
+  await tick(150);
+  assert.deepEqual(kept, [1, 2, 3]);
+  assert.equal(page.js('S.games[0].plays'), 3);
+});
+
+test('closing waits for clicks that are still being saved', async () => {
+  const kept = [];
+  const page = await openPage({ games: names, answers: { patch_game: async ({ patch }) => { await tick(10); kept.push(patch.plays); return { ...page.shelf[0], plays: patch.plays }; } } });
+  for (const plays of [1, 2, 3]) page.js(`patch(S.games[0].path, { plays: ${plays} }), 0`);
+  await page.js('beforeClose({ preventDefault() {} })');
+  assert.deepEqual(kept, [1, 2, 3]);
+  assert.equal(page.calls.at(-1)[0], 'closed');
+});
+
+test('a favorite redraws its own box and no other', async () => {
+  const page = await openPage({ games: names });
+  const box = (n) => page.all('.kr-card').find((e) => e.dataset.path.endsWith(n));
+  const shown = () => page.js('S.grid.items.map((g) => g.name).join()').split(',');
+  const [one, two] = [box('Game 01'), box('Game 02')], many = page.all('.kr-card').length;
+  await page.js('patch(S.games[0].path, { favorite: true })');
+  assert.equal(box('Game 02'), two);
+  assert.notEqual(box('Game 01'), one);
+  assert.equal(page.all('.kr-card').length, many);
+  // In an order it changes, the game moves.
+  page.js('S.set.sort = "favorite"; drawShelf()');
+  await page.js('patch(S.games[4].path, { favorite: true })');
+  assert.deepEqual(shown().slice(0, 3), ['Game 01', 'Game 05', 'Game 02']);
+  // And it leaves a place it no longer belongs to.
+  page.js('go("fav")');
+  await page.js('patch(S.games[4].path, { favorite: false })');
+  assert.deepEqual(shown(), ['Game 01']);
+});
+
 test('a spine asks for its cover once', async () => {
   const page = await openPage({ games: names, settings: { view: 'spines' } });
   await tick(5);

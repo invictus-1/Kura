@@ -161,6 +161,8 @@ class VGrid {
       this.live.set(i, e);
     }
   }
+  /** The same items in the same order, and only number i has changed. */
+  renew(items, i) { this.items = items; this.live.get(i)?.remove(); this.live.delete(i); this.draw(); }
   each(fn) { for (const [i, e] of this.live) fn(this.items[i], e, i); }
   reveal(i) {
     const { gap, pad } = this.o;
@@ -183,7 +185,7 @@ const S = {
   unsaved: null, // why the shelf couldn't be saved, until it is
 };
 
-let saveTimer = 0, lastWrite = Promise.resolve(), closing = false;
+let saveTimer = 0, lastWrite = Promise.resolve(), patches = Promise.resolve(), closing = false;
 function saveSettings() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSettings, 300);
@@ -201,6 +203,7 @@ function flushSettings() {
 async function finishChanges() {
   do {
     await flushSettings();
+    await patches.catch(() => {});
     await Promise.allSettled([...writing]);
   } while (writing.size || saveTimer);
   await invoke('finish_saves');
@@ -774,14 +777,28 @@ function replaceGame(g) {
   const i = S.games.findIndex((x) => x.path === g.path);
   if (i >= 0) S.games[i] = g;
   if (S.mode !== 'shelf') return;
-  const top = $('canvas').scrollTop;
   renderRail();
-  drawShelf();
-  $('canvas').scrollTop = top;
+  const list = S.grid && shelfGames();
+  if (list && list.length === S.grid.items.length && list.every((x, k) => x.path === S.grid.items[k].path)) {
+    peek();
+    S.grid.renew(list, list.indexOf(g));
+  } else {
+    const top = $('canvas').scrollTop;
+    drawShelf();
+    $('canvas').scrollTop = top;
+  }
   renderDetail();
 }
 
-async function patch(path, p) { replaceGame(await invoke('patch_game', { path, patch: p })); }
+let turns = 0;
+/** Shown at once, so the next click goes on from it, and saved in the order of the clicks. */
+async function patch(path, p) {
+  const g = game(path), turn = ++turns;
+  if (g) replaceGame({ ...g, ...p });
+  patches = patches.catch(() => {}).then(() => invoke('patch_game', { path, patch: p }));
+  const saved = await patches;
+  if (turn === turns) replaceGame(saved);
+}
 
 // A double-click on Play, or Enter held down, starts a game once.
 let started = { path: '', at: 0 };
