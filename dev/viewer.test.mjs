@@ -26,6 +26,65 @@ async function viewer(many = 9) {
   });
 }
 
+test('name, Save and Copy belong to the picture that is shown', async () => {
+  const page = await viewer();
+  const saved = () => page.asks('save_image').at(-1)?.index;
+  page.dialog.save = async () => 'x.png';
+  page.js('lightbox(0)');
+  await page.come('0');
+  assert.deepEqual(page.shown(), ['cg1.png', '0']);
+  page.key('ArrowRight');
+  await tick(1);
+  // The next one is on its way: the first is still there, and still the one that is saved.
+  assert.deepEqual(page.shown(), ['cg1.png', '0']);
+  page.key('s', { ctrlKey: true });
+  await tick(1);
+  assert.equal(saved(), 0);
+  await page.come('1');
+  assert.deepEqual(page.shown(), ['cg2.png', '1']);
+  page.click(page.button('Save a copy'));
+  await tick(1);
+  assert.equal(saved(), 1);
+  // One that can't be read isn't covered up by the one before.
+  page.key('ArrowRight');
+  await page.come('2', false);
+  assert.deepEqual(page.shown(), ['cg3.png', null]);
+});
+
+test('the pictures beside it are asked for once it is there', async () => {
+  const page = await viewer();
+  page.js('lightbox(4)');
+  await tick(1);
+  assert.deepEqual(page.waiting(), ['4']);
+  await page.come('4');
+  assert.deepEqual(page.waiting(), ['5', '3']);
+});
+
+test('with the arrow held it ends on the right picture', async () => {
+  const page = await viewer();
+  page.js('lightbox(0)');
+  for (let i = 0; i < 6; i++) page.key('ArrowRight');
+  await page.come('0');
+  // Those in between that nobody waits for any more aren't fetched.
+  assert.deepEqual(page.waiting(), ['6']);
+  await page.come('6');
+  assert.deepEqual(page.shown(), ['cg7.png', '6']);
+  // Closed while one is on its way: nothing happens any more.
+  page.key('ArrowRight');
+  page.key('Escape');
+  await page.come('7');
+  assert.equal(page.all('.lightbox').length, 0);
+  assert.equal(page.js('S.img.cursor'), 7);
+});
+
+test('a picture is saved from the game it was chosen in', async () => {
+  const page = await viewer();
+  // Another game's pictures open behind Windows' save box.
+  page.dialog.save = async () => { page.js('S.img = { ...S.img, id: 2 }'); return 'x.png'; };
+  await page.js('saveImage(S.img.list[0])');
+  assert.equal(page.asks('save_image')[0].set, 1);
+});
+
 test('a name from an archive never becomes a path in the save box', async () => {
   const page = await viewer();
   let path;

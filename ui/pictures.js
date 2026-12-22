@@ -162,12 +162,13 @@ function thumbMenu(x, y, pos) {
 }
 
 async function saveImage(e) {
+  const set = S.img.id; // another game's pictures can open behind Windows' box
   const ext = e.o.slice(1);
   // Names in an archive can hold anything, and Windows looks up a path as soon as the box opens, also one on another PC.
   const name = e.n.replace(/[\\/:*?"<>|\x00-\x1f\x7f-\x9f]/g, '_');
   const dest = await T.dialog.save({ title: 'Save decrypted image', defaultPath: `${name}${e.o}`, filters: [{ name: `${ext.toUpperCase()} image`, extensions: [ext] }] });
   if (!dest) return;
-  try { status(`Saved ${await invoke('save_image', { set: S.img.id, index: e.i, dest })}`, 'ok'); } catch (err) { status(String(err), 'bad'); }
+  try { status(`Saved ${await invoke('save_image', { set, index: e.i, dest })}`, 'ok'); } catch (err) { status(String(err), 'bad'); }
 }
 
 async function copyImage(e) {
@@ -190,14 +191,15 @@ async function copyImage(e) {
 function lightbox(pos) {
   const im = S.img;
   closeLayer();
-  const img = el('img', { alt: '', draggable: 'false' });
+  let img = el('img', { alt: '', draggable: 'false' });
+  let shown = null, loading = false; // `pos` is the picture asked for, `shown` the one on the screen
   const name = el('b'), info = el('span');
   const bgs = ['matte', 'checker', 'black', 'white'];
   const box = el('div', { class: 'lightbox', 'data-bg': S.set.bg || 'matte', tabindex: '0' }, img,
     el('div', { class: 'top', onmousedown: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() },
       name, info, el('span', { class: 'grow' }),
-      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => saveImage(im.list[pos]) }, 'Save a copy'),
-      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => copyImage(im.list[pos]) }, 'Copy'),
+      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => saveImage(shown) }, 'Save a copy'),
+      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => copyImage(shown) }, 'Copy'),
       el('button', { class: 'kr-btn kr-btn--sm', title: 'B', onclick: () => cycleBg() }, 'Background'),
       el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost kr-btn--icon', 'aria-label': 'Close', title: 'Esc', onclick: close }, icon('x'))));
   let z = 1, x = 0, y = 0, fit = true;
@@ -207,15 +209,30 @@ function lightbox(pos) {
     z = Math.min(1, W / w, H / h);
     x = (W - w * z) / 2; y = 44 + (H - h * z) / 2; fit = true; place();
   };
-  const show = () => {
-    const e = im.list[pos];
+  /** The name on top, and what Save and Copy take. */
+  const tell = (e, at) => {
+    shown = e;
     name.textContent = e.n + extOf(e);
-    info.textContent = [dimsOf(e), bytes(e.b), `${fmt(pos + 1)} / ${fmt(im.list.length)}`].filter(Boolean).join(' · ');
-    img.style.visibility = 'hidden';
-    img.onload = () => { img.style.visibility = ''; fitNow(); };
-    img.src = `${IMG}/full/${im.id}/${e.i}`;
-    im.cursor = pos;
+    info.textContent = [dimsOf(e) || (img.naturalWidth && `${img.naturalWidth}×${img.naturalHeight}`), bytes(e.b), `${fmt(at + 1)} / ${fmt(im.list.length)}`].filter(Boolean).join(' · ');
+  };
+  /** Unpacks the picture out of sight and then swaps it in. One at a time: with the arrow held, those passed meanwhile are left out. */
+  const show = async () => {
+    const at = pos, e = im.list[at];
+    im.cursor = at;
     if (!im.sel.has(e.i)) im.sel = new Set([e.i]);
+    if (!shown) tell(e, at); // nothing on the screen yet
+    if (loading) return;
+    loading = true;
+    const next = el('img', { alt: '', draggable: 'false', src: `${IMG}/full/${im.id}/${e.i}` });
+    await next.decode().catch(() => {});
+    loading = false;
+    if (closeBox !== closed) return; // closed meanwhile
+    if (!next.naturalWidth) next.style.visibility = 'hidden'; // it can't be read
+    img.replaceWith(next);
+    img = next;
+    tell(e, at);
+    fitNow();
+    if (pos !== at) return show();
     // warm the neighbours so stepping through a CG set is instant
     for (const k of [pos + 1, pos - 1]) if (im.list[k]) new Image().src = `${IMG}/full/${im.id}/${im.list[k].i}`;
   };
@@ -252,8 +269,8 @@ function lightbox(pos) {
     else if (e.key === 'b' || e.key === 'B') cycleBg();
     else if (e.key === '1') zoomAt(1, box.clientWidth / 2, box.clientHeight / 2);
     else if (e.key === '0' || e.key === 'f') fitNow();
-    else if (e.key === 'c' && e.ctrlKey) copyImage(im.list[pos]);
-    else if (e.key === 's' && e.ctrlKey) saveImage(im.list[pos]);
+    else if (e.key === 'c' && e.ctrlKey) copyImage(shown);
+    else if (e.key === 's' && e.ctrlKey) saveImage(shown);
     else if (e.key === 'F11') { const w = T.window.getCurrentWindow(); w.setFullscreen(!(await w.isFullscreen())); }
     else return;
     e.preventDefault();
