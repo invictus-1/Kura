@@ -112,7 +112,7 @@ class VGrid {
     this.cols = 1;
     this.spacer = el('div', { class: 'vg' });
     $('page').replaceChildren(this.spacer);
-    this.onScroll = () => this.draw();
+    this.onScroll = () => { this.scrolling = true; this.draw(); this.scrolling = false; };
     host.addEventListener('scroll', this.onScroll, { passive: true });
     this.ro = new ResizeObserver(() => this.layout());
     this.ro.observe(host);

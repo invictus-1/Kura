@@ -33,6 +33,7 @@ async function openImages(path) {
   }
   if (S.mode === 'shelf') S.shelfScroll = $('canvas').scrollTop;
   view.entries.forEach((e, i) => { e.i = i; });
+  had = new Set();
   S.img = { ...view, sizes: early?.set === view.id ? early.sizes : null, folder: null, q: '', sel: new Set(), cursor: -1, list: [] };
   S.mode = 'images';
   $('detail').hidden = true;
@@ -88,12 +89,18 @@ function renderImageBar() {
     el('button', { class: 'kr-btn kr-btn--export', title: 'Ctrl+E', onclick: exportDialog }, icon('download'), 'Export CG set'));
 }
 
+/** The small pictures that were asked for: those come at once when they are scrolled back to. */
+let had = new Set();
+
 function thumbEl(e, pos) {
   const im = S.img;
   const px = S.set.thumb * devicePixelRatio <= 256 ? 256 : 512;
-  const img = el('img', { src: `${IMG}/thumb/${im.id}/${e.i}?s=${px}`, alt: '', decoding: 'async', draggable: 'false' });
+  const url = `${IMG}/thumb/${im.id}/${e.i}?s=${px}`, img = el('img', { alt: '', decoding: 'async', draggable: 'false' });
+  const ask = () => { had.add(url); img.src = url; };
+  // Pulling the scrollbar passes thousands. Only those that stay for a moment are made.
+  if (S.grid?.scrolling && !had.has(url)) setTimeout(() => { if (img.isConnected) ask(); }, 80); else ask();
   let tries = 0;
-  img.onerror = () => { if (tries++ < 2) setTimeout(() => { img.src = `${IMG}/thumb/${im.id}/${e.i}?s=${px}&r=${tries}`; }, 400); else img.style.visibility = 'hidden'; };
+  img.onerror = () => { if (tries++ < 2) setTimeout(() => { img.src = `${url}&r=${tries}`; }, 400); else img.style.visibility = 'hidden'; };
   const on = im.sel.has(e.i);
   return el('div', { class: 'kr-thumb', 'data-i': e.i, 'aria-selected': on ? 'true' : 'false', 'data-cursor': im.cursor === pos ? '' : null, title: `${e.n}${extOf(e)}\n${im.folders[e.f]}`,
     onclick: (ev) => clickThumb(ev, pos), ondblclick: () => lightbox(pos),

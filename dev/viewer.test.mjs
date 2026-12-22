@@ -94,3 +94,18 @@ test('a name from an archive never becomes a path in the save box', async () => 
   await page.js('saveImage({ ...S.img.list[0], n: "雨の日 (2)" })');
   assert.equal(path, '雨の日 (2).png');
 });
+
+test('pictures scrolled past are not asked for', async () => {
+  const page = await viewer(3000);
+  const canvas = page.$('canvas'), tiles = () => page.all('.kr-thumb').length, asked = () => page.asked.filter((u) => u.includes('/thumb/')).length;
+  const first = asked();
+  assert.equal(first, tiles()); // the first screen comes at once
+  for (let i = 1; i <= 20; i++) { canvas.scrollTop = i * 3000; page.fire(canvas, 'scroll'); }
+  await tick(150);
+  assert.equal(asked() - first, tiles());
+  // One that was there before comes at once.
+  const all = asked();
+  canvas.scrollTop = 0;
+  page.fire(canvas, 'scroll');
+  assert.equal(asked() - all, tiles());
+});
