@@ -151,7 +151,10 @@ pub fn data_dir() -> PathBuf {
 
 impl Core {
     fn load() -> Core {
-        let dir = data_dir();
+        Core::at(data_dir())
+    }
+
+    fn at(dir: PathBuf) -> Core {
         let _ = fs::create_dir_all(dir.join("covers"));
         let _ = fs::create_dir_all(dir.join("cache").join("covers"));
         let mut candidates = None;
@@ -613,23 +616,46 @@ fn patch_game(core: State<'_, Arc<Core>>, path: String, patch: serde_json::Value
 
 #[tauri::command(async)]
 fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> Result<Game, String> {
+    cover(&core, path, src)
+}
+
+/// A picture someone chose, and its ending. Looked into first: the chooser only goes by the ending.
+fn read_cover(src: &str) -> Result<(Vec<u8>, String), String> {
+    let src = Path::new(src);
+    fs::File::open(src).map_err(no_cover)?;
+    let raw = images::read_capped(src, images::MAX_PICTURE).map_err(|e| format!("Couldn't copy the cover: {e}"))?;
+    guarded(|| images::decode(&raw)).map_err(|_| "Kura can't read this picture. The cover stays as it was.")?;
+    Ok((raw, src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into())))
+}
+
+fn no_cover(e: std::io::Error) -> String {
+    trouble::no_copy(&e);
+    format!("Couldn't copy the cover: {e}")
+}
+
+/// Takes away the covers a game had before. One the spare copy of the shelf still names stays, for the day that is needed.
+fn forget_covers(dir: &Path, path: &str, now: &str) {
+    let spare = match fs::read(dir.join("kura.json.bak")) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return,
+    };
+    let own = format!("{:016x}", fnv(path));
+    for e in fs::read_dir(dir.join("covers")).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&own) && e.path() != Path::new(now) && !spare.contains(&name) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+fn cover(core: &Core, path: String, src: Option<String>) -> Result<Game, String> {
     if core.read_only || lock(&core.candidates).is_some() {
         return Err("Nothing can be saved now. Close Kura and open it again.".into()); // it would replace an earlier cover
     }
-    let copied = match &src {
-        Some(src) => {
-            let ext = Path::new(src).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into());
-            let dest = core.dir.join("covers").join(format!("{:016x}.{ext}", fnv(&path)));
-            fs::copy(src, &dest).map_err(|e| {
-                trouble::no_copy(&e);
-                format!("Couldn't copy the cover: {e}")
-            })?;
-            Some(dest.to_string_lossy().into_owned())
-        }
-        None => None,
-    };
     // Read from the disk before taking the lock.
-    let found = match copied {
+    let chosen = src.as_deref().map(read_cover).transpose()?;
+    let found = match chosen {
         Some(_) => None,
         None => {
             let dir = lock(&core.data).covers_dir.clone();
@@ -638,9 +664,14 @@ fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> R
     };
     let mut d = lock(&core.data);
     let g = d.games.iter_mut().find(|g| g.path == path).ok_or("That game is no longer on the shelf.")?;
-    match copied {
-        Some(c) => {
-            g.cover = Some(c);
+    let mut new = None;
+    match chosen {
+        Some((raw, ext)) => {
+            // A name of its own each time: the cover before stays until the shelf is saved.
+            let dest = core.dir.join("covers").join(format!("{:016x}-{}.{ext}", fnv(&path), now_ms() as u64));
+            write_new(&dest, &raw).map_err(no_cover)?;
+            new = Some(dest.to_string_lossy().into_owned());
+            g.cover = new.clone();
             g.cover_user = true;
         }
         None => {
@@ -653,6 +684,9 @@ fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> R
     g.cover_v = now_ms() as u64;
     let out = g.clone();
     core.save(&d);
+    if let (Some(new), false) = (new, core.unsaved.load(Ordering::Acquire)) {
+        forget_covers(&core.dir, &path, &new);
+    }
     Ok(out)
 }
 
@@ -1295,6 +1329,71 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shelf in a folder of its own, with one made-up game on it. The game's path comes last.
+    fn shelf(name: &str) -> (PathBuf, Core, String) {
+        let dir = std::env::temp_dir().join(format!("kura-{name}-{}-{}", std::process::id(), now_ms()));
+        let (lib, game) = (dir.join("Games"), dir.join("Games").join("Paper Lily"));
+        fs::create_dir_all(&game).unwrap();
+        let core = Core::at(dir.join("data"));
+        let (lib, path) = (lib.to_string_lossy().into_owned(), game.to_string_lossy().into_owned());
+        {
+            let mut d = lock(&core.data);
+            d.libraries.push(Library { path: lib.clone(), name: "Games".into() });
+            d.games.push(Game { path: path.clone(), name: "Paper Lily".into(), lib, present: true, ..Default::default() });
+        }
+        (dir, core, path)
+    }
+
+    /// A small picture in one color.
+    fn picture(at: &Path, color: u8) -> Option<String> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(8, 6, image::Rgb([color; 3])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        fs::write(at, png.into_inner()).unwrap();
+        Some(at.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_read_leaves_the_cover_alone() {
+        let (dir, core, path) = shelf("bad-cover");
+        let good = picture(&dir.join("good.png"), 9);
+        let kept = cover(&core, path.clone(), good.clone()).unwrap().cover.unwrap();
+        fs::write(dir.join("bad.png"), "x").unwrap();
+        assert!(cover(&core, path, Some(dir.join("bad.png").to_string_lossy().into_owned())).is_err());
+        assert_eq!(fs::read(&kept).unwrap(), fs::read(good.unwrap()).unwrap());
+        assert_eq!(lock(&core.data).games[0].cover.as_ref(), Some(&kept));
+    }
+
+    #[test]
+    fn a_cover_can_follow_a_write_protected_one() {
+        let (dir, core, path) = shelf("protected-cover");
+        let first = picture(&dir.join("first.png"), 1).unwrap();
+        let mut marks = fs::metadata(&first).unwrap().permissions();
+        marks.set_readonly(true);
+        fs::set_permissions(&first, marks).unwrap();
+        cover(&core, path.clone(), Some(first)).unwrap();
+        let second = picture(&dir.join("second.png"), 2);
+        let now = cover(&core, path, second.clone()).unwrap().cover.unwrap();
+        assert_eq!(fs::read(now).unwrap(), fs::read(second.unwrap()).unwrap());
+    }
+
+    #[test]
+    fn an_earlier_cover_goes_once_nothing_needs_it() {
+        let (dir, core, path) = shelf("earlier-cover");
+        let set = |color: u8| cover(&core, path.clone(), picture(&dir.join("new.png"), color)).unwrap().cover.unwrap();
+        let there = |file: &str| Path::new(file).exists();
+        let (one, two) = (set(1), set(2));
+        assert!(one != two && !there(&one) && there(&two));
+        // The spare copy of the shelf has the second one: going back to it must find the picture.
+        fs::copy(dir.join("data/kura.json"), dir.join("data/kura.json.bak")).unwrap();
+        let (three, four) = (set(3), set(4));
+        assert!(there(&two) && !there(&three) && there(&four));
+        // Not saved: the shelf on the disk still has the fourth.
+        fs::remove_file(dir.join("data/kura.json")).unwrap();
+        fs::create_dir(dir.join("data/kura.json")).unwrap();
+        let five = set(5);
+        assert!(there(&four) && there(&five));
+    }
 
     #[test]
     fn adding_an_extension_cannot_replace_a_different_file() {
