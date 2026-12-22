@@ -1243,12 +1243,36 @@ fn only_one_shelf_writer() {
 
 const SHELF_WRITER: &str = r"Local\dev.seikatsu.kura.shelf-writer";
 
+/// Kura, its setup and its uninstaller work with files, shortcuts and settings that any program of this person can change,
+/// so none of them goes on with "Run as administrator". Says whether to show a message, and the exit code. The silent
+/// setup has no window: it only fails, and has changed nothing.
+fn refusal(mode: setup::Mode, raised: bool) -> Option<(bool, i32)> {
+    raised.then_some(if mode == setup::Mode::Silent { (false, 1) } else { (true, 0) })
+}
+
+#[test]
+fn nothing_of_kura_runs_as_administrator() {
+    use setup::Mode::*;
+    for mode in [App, Install, Silent, Uninstall] {
+        assert_eq!(refusal(mode, false), None);
+        assert_eq!(refusal(mode, true), Some(if mode == Silent { (false, 1) } else { (true, 0) }));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let mode = setup::mode(&args, &std::env::current_exe().unwrap_or_default());
     if mode != setup::Mode::App {
         setup::only_windows_dlls();
-    } else {
+    }
+    // Before anything is written or started, and before the open Kura is looked for.
+    if let Some((say, code)) = refusal(mode, trouble::raised()) {
+        if say {
+            webview2::normal_start();
+        }
+        std::process::exit(code);
+    }
+    if mode == setup::Mode::App {
         trouble::before_window();
     }
     if !webview2::ensure("Kura", mode == setup::Mode::Silent) {

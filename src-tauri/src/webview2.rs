@@ -26,6 +26,12 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+/// Shown instead of Kura, its setup or its uninstaller when someone started it with "Run as administrator".
+pub fn normal_start() {
+    let message = wide("Close this window and open Kura normally, without Run as administrator. This also applies to setup and removal.");
+    unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), wide("Kura").as_ptr(), 0x40) };
+}
+
 fn installed() -> bool {
     tauri::webview_version().is_ok_and(|v| !v.is_empty() && v != "0.0.0.0")
 }
