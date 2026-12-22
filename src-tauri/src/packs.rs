@@ -751,15 +751,17 @@ impl Archive {
                         raw
                     }
                     Some(huff) => {
-                        let mut raw = read_vec(&self.file, pos, huff)?;
-                        conv(&mut raw, f.size);
                         let total = f.press.unwrap_or(f.size);
                         let part = *huff_kb as u64 * 1024;
                         let split = *huff_kb != 0xff && total > part * 2;
                         // A short prefix never reaches past the first part.
                         let need = if f.press.is_some() { packed_enough(limit) } else { limit };
                         let prefix_only = split && need as u64 <= part;
-                        let dec = huffman_decode(&raw, if split && !prefix_only { usize::MAX } else { need }, MAX_PICTURE)?;
+                        let need = if split && !prefix_only { usize::MAX } else { need };
+                        // No code is longer than 255 bits, and the table in front takes under 700 bytes.
+                        let mut raw = read_vec(&self.file, pos, huff.min(need.saturating_mul(32).saturating_add(1024) as u64))?;
+                        conv(&mut raw, f.size);
+                        let dec = huffman_decode(&raw, need, MAX_PICTURE)?;
                         if !split || prefix_only {
                             dec
                         } else {
@@ -840,6 +842,33 @@ mod tests {
         assert!(a.read(&a.files[0], Some(32)).is_ok_and(|b| b.len() == 32));
         drop(a);
         let _ = fs::remove_file(p);
+    }
+
+    /// Asking for a picture's first bytes must not read all of a file that is packed far too big.
+    #[test]
+    fn the_first_bytes_never_read_the_whole_file() {
+        // 64 bytes unpacked, 64 packed, and every byte as common as the next.
+        let bits: String = format!("{:06b}{:07b}{:06b}{:07b}000000001{}", 6, 64, 6, 64, format!("{:03b}0{:02b}", 0, 0).repeat(255));
+        let mut packed: Vec<u8> = bits.as_bytes().chunks(8).map(|b| b.iter().enumerate().fold(0, |v, (i, c)| v | (c - b'0') << (7 - i))).collect();
+        packed.extend(0..64u8);
+        let whole = huffman_decode(&packed, usize::MAX, MAX_PICTURE).unwrap();
+        assert_eq!(whole.len(), 64);
+        let (names, dirs) = (NAME, row(&[0, u64::MAX, 1, 0]));
+        let at = (names.len() + 72 + dirs.len()) as u64;
+        let archive = |huff: u64| {
+            let mut b = v8(names, &row(&[0, 0, 0, 0, 0, at, 64, u64::MAX, huff]), &dirs);
+            b.extend_from_slice(&packed);
+            b.resize(b.len() + 4096, 0);
+            b
+        };
+        for claimed in [packed.len() as u64, 200 << 20] {
+            let p = small_file("huff", &archive(claimed));
+            let a = open(&p).unwrap();
+            assert_eq!(a.read(&a.files[0], Some(32)).as_deref(), Ok(&whole[..32]), "{claimed}");
+            assert_eq!(a.read(&a.files[0], None).is_ok(), claimed < 4096);
+            drop(a);
+            let _ = fs::remove_file(p);
+        }
     }
 
     #[test]
