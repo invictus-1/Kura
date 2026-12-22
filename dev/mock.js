@@ -1,5 +1,5 @@
 // Stands in for Tauri while the page is open in a browser. Every game here is made up.
-// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id> &problems &crashed &shelf=<back|empty|locked>
+// ?theme=<id> &lib=<home|all|...> &view=<grid|spines|list> &empty &sel=<cover id> &problems &crashed &removed &shelf=<back|empty|locked>
 (() => {
   const ask = new URLSearchParams(location.search), day = 86400000, now = Date.now();
   const list = new XMLHttpRequest();
@@ -15,7 +15,7 @@
     added: now - ((i * 11) % 40) * day, modified: now - i * day, favorite: [1, 2, 7, 10, 18].includes(i), finished: [2, 7, 12].includes(i), present: true,
   }));
   const libs = [...new Set(games.map((g) => g.lib))].map((path) => ({ path, name: path.split('\\').pop(), missing: false }));
-  const snap = () => ({ libraries: libs, games, covers_dir: null, scanning: false, settings: { home: true, theme: localStorage.getItem('theme') || 'night', lib: ask.get('lib') || 'home', view: ask.get('view') || 'grid', calm: ask.has('calm'), pics: ask.has('pics') } });
+  const snap = () => ({ libraries: libs, games, hidden: ask.has('removed') ? 3 : 0, covers_dir: null, scanning: false, settings: { home: true, theme: localStorage.getItem('theme') || 'night', lib: ask.get('lib') || 'home', view: ask.get('view') || 'grid', calm: ask.has('calm'), pics: ask.has('pics') } });
   const folders = ['pictures', 'titles1', 'characters'];
   // ?problems: a list to look at. &admin: what it says as administrator.
   const entry = (code, place, what, fix, detail = '', times = 1) => ({ when: '2026-12-13 12:15', version: '0.5.0', place, what, fix, code, detail, spot: 'main.rs 201', times });
@@ -41,7 +41,7 @@
     load_state: snap, initial_arg: () => ask.get('arg'), save_settings: () => null, rescan: () => null, close_images: () => null,
     patch_game: ({ path, patch }) => Object.assign(games.find((g) => g.path === path), patch),
     play: ({ path }) => { const g = games.find((x) => x.path === path); g.plays++; g.last_played = Date.now(); return { game: { ...g }, launched: true }; },
-    hide_game: snap, add_library: snap, remove_library: snap, rename_library: snap, open_path: () => true, open_cg: () => false, is_folder: () => true,
+    hide_game: snap, unhide_games: snap, add_library: snap, remove_library: snap, rename_library: snap, open_path: () => true, open_cg: () => false, is_folder: () => true,
     open_images: ({ path }) => ({ id: 1, title: path.split('\\').pop(), kind: 'RPG Maker MZ', root: path, cg_dir: `${path}\\CG Set`, folders, notes: [], entries: Array.from({ length: 64 }, (_, i) => ({ n: `ev_${String(i + 1).padStart(3, '0')}`, x: '.png_', o: '.png', f: i < 44 ? 0 : i < 52 ? 1 : 2, b: 180000 + i * 7919, m: now - i * day })) }),
   };
   window.__TAURI__ = {

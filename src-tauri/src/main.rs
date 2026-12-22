@@ -459,6 +459,8 @@ struct LibView {
 struct Snapshot {
     libraries: Vec<serde_json::Value>,
     games: Vec<Game>,
+    /// How many games were removed from the shelf.
+    hidden: usize,
     settings: serde_json::Value,
     covers_dir: Option<String>,
     scanning: bool,
@@ -482,6 +484,7 @@ fn snapshot(core: &Core) -> Snapshot {
     Snapshot {
         libraries: libs.iter().map(|l| serde_json::to_value(l).unwrap()).collect(),
         games,
+        hidden: hidden.len(),
         settings: d.settings,
         covers_dir: d.covers_dir,
         scanning: core.scanning.load(Ordering::Relaxed),
@@ -728,6 +731,21 @@ fn hide_game(core: State<'_, Arc<Core>>, path: String, hidden: bool) -> Snapshot
         core.save(&d);
     }
     snapshot(&core)
+}
+
+/// Every game that was removed from the shelf comes back.
+#[tauri::command(async)]
+fn unhide_games(core: State<'_, Arc<Core>>) -> Snapshot {
+    unhide_all(&core)
+}
+
+fn unhide_all(core: &Core) -> Snapshot {
+    {
+        let mut d = lock(&core.data);
+        d.hidden.clear();
+        core.save(&d);
+    }
+    snapshot(core)
 }
 
 #[derive(Serialize)]
@@ -1321,6 +1339,7 @@ fn main() {
             patch_game,
             set_cover,
             hide_game,
+            unhide_games,
             play,
             open_path,
             open_cg,
@@ -1423,6 +1442,21 @@ mod tests {
         fs::create_dir(dir.join("data/kura.json")).unwrap();
         let five = set(5);
         assert!(there(&four) && there(&five));
+    }
+
+    #[test]
+    fn removed_games_come_back_with_what_was_known() {
+        let (_, core, path) = shelf("removed");
+        {
+            let mut d = lock(&core.data);
+            d.games[0].plays = 7;
+            d.hidden.push(path.to_uppercase());
+        }
+        let now = snapshot(&core);
+        assert_eq!((now.games.len(), now.hidden), (0, 1));
+        let back = unhide_all(&core);
+        assert_eq!((back.games.len(), back.games[0].plays, back.hidden), (1, 7, 0));
+        assert!(serde_json::from_slice::<Data>(&fs::read(core.dir.join("kura.json")).unwrap()).unwrap().hidden.is_empty());
     }
 
     #[test]

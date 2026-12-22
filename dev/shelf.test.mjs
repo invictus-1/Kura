@@ -65,3 +65,18 @@ test('Undo stays when the shelf is drawn again, and goes once it is used', async
   assert.equal(said(page), '');
   assert.equal(page.js('S.games.length'), 24);
 });
+
+test('removed games can be put back in Settings', async () => {
+  const page = await openPage({ games: names, answers: { unhide_games: () => page.snap() } });
+  page.js('settingsDialog()');
+  assert.doesNotMatch(page.$('layer').textContent, /Removed games/);
+  await page.js('removeGame(S.games[0].path)');
+  assert.equal(page.js('S.games.length'), 23);
+  page.js('settingsDialog()');
+  assert.match(page.$('layer').textContent, /Removed games: 1/);
+  page.click(page.button('Put them back'));
+  await tick(5);
+  assert.equal(page.asks('unhide_games').length, 1);
+  assert.equal(page.js('S.games.length'), 24);
+  assert.doesNotMatch(page.$('layer').textContent, /Removed games: 1/);
+});

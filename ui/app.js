@@ -7,7 +7,7 @@
 
 const T = window.__TAURI__;
 const writing = new Set();
-const changes = new Set(['patch_game', 'save_settings', 'hide_game', 'play', 'add_library', 'remove_library',
+const changes = new Set(['patch_game', 'save_settings', 'hide_game', 'unhide_games', 'play', 'add_library', 'remove_library',
   'rename_library', 'set_cover', 'set_covers_dir', 'choose_shelf']);
 function invoke(name, args) {
   const answer = T.core.invoke(name, args);
@@ -175,7 +175,7 @@ class VGrid {
 // ---------------------------------------------------------------- state
 
 const S = {
-  libs: [], games: [], coversDir: null, scanning: false,
+  libs: [], games: [], hidden: 0, coversDir: null, scanning: false,
   set: { view: 'grid', sort: 'name', sdir: 1, lib: 'home', size: 190, calm: false, thumb: 180, theme: 'night', isort: 'name', idir: 1, skipSmall: false, openAfter: true, rail: true },
   q: '', sel: null, pick: null, mode: 'shelf', grid: null, shelfScroll: 0,
   img: null, // { id, title, kind, root, cg_dir, folders, entries, sizes, folder, q, sel:Set, cursor, list }
@@ -230,6 +230,7 @@ async function beforeClose(event) {
 function applySnapshot(snap) {
   S.libs = snap.libraries;
   S.games = snap.games;
+  S.hidden = snap.hidden;
   S.coversDir = snap.covers_dir;
   S.scanning = snap.scanning;
   if (!PLACES[S.set.lib] && !S.libs.some((l) => l.path === S.set.lib)) S.set.lib = 'home';
@@ -964,6 +965,13 @@ function settingsDialog() {
   const covers = el('small', {}, S.coversDir || 'Pictures named after each game’s folder');
   const stop = el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: async () => { await dropCovers(); covers.textContent = 'Pictures named after each game’s folder'; stop.hidden = true; } }, 'Stop using it');
   stop.hidden = !S.coversDir;
+  const removed = S.hidden > 0 && el('div', {}, el('span', {}, `Removed games: ${fmt(S.hidden)}`, el('small', {}, 'Games you took off the shelf. Their files are untouched')),
+    el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => {
+      applySnapshot(await invoke('unhide_games'));
+      removed.remove();
+      status('The removed games are back on the shelf', 'ok');
+      if (S.mode === 'shelf') { const top = $('canvas').scrollTop; renderShelf(); $('canvas').scrollTop = top; }
+    } }, 'Put them back'));
   const d = dialog(el('h2', {}, 'Themes and settings'), grid,
     el('div', { class: 'options' },
       el('label', {}, el('span', {}, 'Movement', el('small', {}, 'Petals, sparks and flames in the scene, and things that slide')),
@@ -972,6 +980,7 @@ function settingsDialog() {
         el('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: !!S.set.pics, onchange: (e) => setPics(e.target.checked) })),
       el('div', {}, el('span', {}, 'Covers folder', covers), stop, el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => { if (await pickCovers()) { covers.textContent = S.coversDir; stop.hidden = false; } } }, 'Choose')),
       el('div', {}, el('span', {}, 'Libraries', el('small', {}, 'Kura looks for new games each time it opens'), copy), el('button', { class: 'kr-btn kr-btn--sm', onclick: rescan }, 'Look now')),
+      removed,
       el('div', {}, el('span', {}, 'Problems', el('small', {}, 'What went wrong in Kura, without the names of your games')), el('button', { id: 'problems-open', class: 'kr-btn kr-btn--sm', 'aria-haspopup': 'dialog', onclick: problemsDialog }, 'Show'))),
     el('div', { class: 'row' }, el('button', { class: 'kr-btn kr-btn--play', onclick: closeLayer }, 'Done')));
   d.classList.add('dialog--wide');
