@@ -1406,6 +1406,9 @@ fn main() {
         .expect("Kura couldn't start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // At a shutdown Windows tells the window library, which ends the process right after this. After an
+                // ordinary close the window is gone, and its place is kept already.
+                placement::remember(app, true);
                 if test_data().is_none() {
                     stop_taking_starts(app);
                 }

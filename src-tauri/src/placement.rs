@@ -117,8 +117,8 @@ fn keep(path: &std::path::Path, saved: &Place, patient: bool) {
 }
 
 fn state_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    if crate::test_data().is_some() || crate::trouble::raised() { return None; }
-    Some(app.path().app_config_dir().ok()?.join(".window-state.json"))
+    if crate::trouble::raised() { return None; }
+    Some(crate::test_data().or_else(|| app.path().app_config_dir().ok())?.join(".window-state.json"))
 }
 
 fn load(path: &std::path::Path) -> Option<Value> {
