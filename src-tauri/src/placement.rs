@@ -66,7 +66,7 @@ fn current(w: &WebviewWindow) -> Option<WINDOWPLACEMENT> {
 pub fn remember(app: &AppHandle, closing: bool) {
     let Some(w) = app.get_webview_window("main") else { return };
     let Some(p) = current(&w) else { return };
-    if !SHOWN.load(Ordering::Acquire) || p.showCmd == SW_HIDE as u32 { return; }
+    if !SHOWN.load(Ordering::Acquire) || UNREAD.load(Ordering::Acquire) || p.showCmd == SW_HIDE as u32 { return; }
     let rect = p.rcNormalPosition;
     let mut saved = Place {
         screen: w.current_monitor().ok().flatten().and_then(|m| m.name().cloned()),
@@ -143,8 +143,22 @@ fn decode(all: &Value) -> Option<Place> {
     Some(p)
 }
 
+/// The kept place couldn't be read at the start, so where the window is now isn't where the person had it.
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+/// Like `load`, for a file something may hold for a moment.
+fn load_soon(path: &std::path::Path) -> Option<Value> {
+    for wait in [50, 100, 200] {
+        if let Some(all) = load(path) { return Some(all); }
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+    }
+    load(path)
+}
+
 fn restore(w: &WebviewWindow) -> Option<()> {
-    let mut old = state_file(w.app_handle()).and_then(|path| load(&path)).and_then(|all| decode(&all));
+    let all = state_file(w.app_handle()).map(|path| load_soon(&path));
+    UNREAD.store(all == Some(None), Ordering::Release);
+    let mut old = all.flatten().and_then(|all| decode(&all));
     if let Some(p) = old.as_mut().filter(|p| p.screen.is_none()) {
         for area in w.available_monitors().ok()?.iter().map(Area::new) {
             p.screen = area.name.clone();
@@ -219,6 +233,19 @@ mod tests {
         marks(false);
         keep(&path, &place, true);
         assert_eq!(decode(&load(&path).unwrap()), Some(place));
+    }
+
+    #[test]
+    fn a_place_held_for_a_moment_is_read_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = std::env::temp_dir().join(format!("kura-held-place-{}-{}", std::process::id(), crate::now_ms()));
+        std::fs::write(&file, r#"{"main":{"x":1}}"#).unwrap();
+        let held = std::fs::File::options().read(true).share_mode(0).open(&file).unwrap();
+        assert_eq!(load_soon(&file), None);
+        let wait = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(80)); drop(held); });
+        assert!(load_soon(&file).is_some_and(|all| all["main"]["x"] == 1));
+        wait.join().unwrap();
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
