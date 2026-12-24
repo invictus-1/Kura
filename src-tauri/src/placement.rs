@@ -94,6 +94,7 @@ fn keep(path: &std::path::Path, saved: &Place, patient: bool) {
     let before = all.clone();
     let Some(root) = all.as_object_mut() else { return };
     let main = root.entry("main").or_insert_with(|| json!({}));
+    if !main.is_object() { *main = json!({}); }
     let Some(fields) = main.as_object_mut() else { return };
     // Keep the previous plugin's file and keys, including any other window.
     let Ok(Value::Object(values)) = serde_json::to_value(saved) else { return };
@@ -121,9 +122,10 @@ fn state_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     Some(crate::test_data().or_else(|| app.path().app_config_dir().ok())?.join(".window-state.json"))
 }
 
+/// `None` if it can't be read now. A damaged one counts as empty, so the next place replaces it.
 fn load(path: &std::path::Path) -> Option<Value> {
     match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Ok(bytes) => Some(serde_json::from_slice(&bytes).ok().filter(Value::is_object).unwrap_or_else(|| json!({}))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(json!({})),
         Err(_) => None,
     }
@@ -217,6 +219,27 @@ mod tests {
         marks(false);
         keep(&path, &place, true);
         assert_eq!(decode(&load(&path).unwrap()), Some(place));
+    }
+
+    #[test]
+    fn a_damaged_place_is_replaced_and_a_held_one_is_not() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("kura-damaged-place-{}-{}", std::process::id(), crate::now_ms()));
+        let path = dir.join(".window-state.json");
+        let place = Place { screen: None, x: 10, y: 20, width: 900, height: 600, minimized: false, maximized: false };
+        std::fs::create_dir(&dir).unwrap();
+        for damaged in ["", r#"{"main":{"x":1,"#, "\0\0\0\0", "[]", r#"{"main":5}"#] {
+            std::fs::write(&path, damaged).unwrap();
+            assert_eq!(load(&path).as_ref().and_then(decode), None);
+            keep(&path, &place, true);
+            assert_eq!(load(&path).as_ref().and_then(decode).as_ref(), Some(&place), "{damaged:?}");
+        }
+        let before = std::fs::read(&path).unwrap();
+        let held = std::fs::File::options().write(true).share_mode(6).open(&path).unwrap();
+        keep(&path, &Place { x: 30, ..place }, true);
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
