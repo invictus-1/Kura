@@ -7,8 +7,8 @@ const code=source.slice(source.indexOf('const writing ='),source.indexOf('const 
 function page(invoke,confirm){
   const events=[], win={destroy:async()=>events.push('closed')}
   const S={set:{theme:'night'}}, T={core:{invoke},dialog:{confirm}}
-  const run=new Function('S','T','win','$',code+'\nreturn {invoke,saveSettings,beforeClose}')
-  const api=run(S,T,win,()=>({inert:false}))
+  const run=new Function('S','T','win','$','tr',code+'\nreturn {invoke,saveSettings,beforeClose}')
+  const api=run(S,T,win,()=>({inert:false}),text=>text)
   return {...api,S,events,close:()=>api.beforeClose({preventDefault(){events.push('prevent')}})}
 }
 test('close writes the last choice and waits for a favorite already in flight', async()=>{

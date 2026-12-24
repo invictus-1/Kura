@@ -6,7 +6,7 @@ import urllib.parse
 
 ROOT = pathlib.Path(__file__).parent.parent
 ART = sorted((ROOT / 'dev' / 'art').glob('*.jpg'))
-TYPES = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.png': 'image/png'}
+TYPES = {'.json': 'application/json', '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.png': 'image/png'}
 
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -16,7 +16,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             file = ROOT / 'dev' / 'covers' / (re.sub(r'\W', '', urllib.parse.parse_qs(url.query)['p'][0]) + '.jpg')
         elif url.path.startswith(('/img/thumb/', '/img/full/')):
             file = ART[int(url.path.split('/')[4]) % len(ART)]
-        elif re.fullmatch(r'/(ui|dev)/[\w/.-]+', url.path) and '..' not in url.path:
+        elif re.fullmatch(r'/(ui|dev|lang)/[\w/.-]+', url.path) and '..' not in url.path:
             file = ROOT / url.path[1:]
         else:
             return self.send_error(404)
@@ -36,4 +36,5 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
 
+http.server.ThreadingHTTPServer.request_queue_size = 64  # with 5, a busy PC loses a script now and then
 http.server.ThreadingHTTPServer(('127.0.0.1', 4180), Page).serve_forever()

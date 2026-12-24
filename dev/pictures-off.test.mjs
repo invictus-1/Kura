@@ -11,8 +11,8 @@ test('a late answer cannot show pictures after switching them off', async () => 
     if (name === 'open_images') return { id: 9, entries: [{ i: 0 }], notes: [] };
   };
   const noop = () => {};
-  const open = new Function('S', 'window', 'invoke', 'status', 'closeLayer',
-    source + '\nreturn openImages;')(S, { __TAURI__: { event: { listen: noop } } }, invoke, noop, () => assert.fail('Opening the viewer would close Settings'));
+  const open = new Function('S', 'window', 'invoke', 'status', 'closeLayer', 'tr',
+    source + '\nreturn openImages;')(S, { __TAURI__: { event: { listen: noop } } }, invoke, noop, () => assert.fail('Opening the viewer would close Settings'), (text) => text);
   const pending = open('Paper Lily');
   S.set.pics = false;
   await pending;

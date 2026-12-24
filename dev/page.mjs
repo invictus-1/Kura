@@ -4,11 +4,14 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
+const table = (lang) => JSON.parse(readFileSync(new URL(`../lang/${lang}.json`, import.meta.url), 'utf8'));
+/** What Kura's other half puts into the page before its scripts run (src-tauri/src/words.rs). */
+export const wordsOf = (lang) => ({ lang, table: table(lang), en: table('en') });
 export const tick = (ms = 0) => new Promise((done) => setTimeout(done, ms));
 
 class Node {
   constructor(tag) {
-    Object.assign(this, { tagName: tag.toUpperCase(), kids: [], attrs: {}, heard: [], parentNode: null, dataset: {}, hidden: false, className: '', scrollTop: 0, scrollLeft: 0, offsetTop: 0, clientWidth: 0, clientHeight: 0 });
+    Object.assign(this, { tagName: tag.toUpperCase(), kids: [], attrs: {}, heard: [], parentNode: null, dataset: {}, hidden: false, value: '', className: '', scrollTop: 0, scrollLeft: 0, offsetTop: 0, clientWidth: 0, clientHeight: 0 });
     this.style = { setProperty(k, v) { this[k] = v; } };
   }
   get classList() {
@@ -49,8 +52,8 @@ class Node {
   animate() {} blur() {} select() {} scrollIntoView() {}
 }
 
-/** `games`: names. `answers`: what Kura's other half says, by command. `picture(url)`: [width, height], or a promise of it. */
-export async function openPage({ games = ['Paper Golem'], settings = {}, answers = {}, picture = () => [40, 30], width = 1000, height = 700 } = {}) {
+/** `lang`: always English unless a test says otherwise. `games`: names. `answers`: what Kura's other half says, by command. `picture(url)`: [width, height], or a promise of it. */
+export async function openPage({ lang = 'en', words = wordsOf(lang), games = ['Paper Golem'], settings = {}, answers = {}, picture = () => [40, 30], width = 1000, height = 700 } = {}) {
   const calls = [], asked = [], listeners = {}, watchers = new Set(), root = new Node('html'), page = new Node('window');
   class Picture extends Node {
     constructor() { super('img'); this.naturalWidth = this.naturalHeight = 0; this.ownerDocument = document; }
@@ -74,6 +77,7 @@ export async function openPage({ games = ['Paper Golem'], settings = {}, answers
     at.append(e);
     if (!self && !/^(meta|link)$/i.test(tag)) at = e;
   }
+  document.querySelector = (s) => root.querySelector(s);
   document.body = root.querySelector('body');
   Object.assign(document.getElementById('canvas'), { clientWidth: width, clientHeight: height });
   document.getElementById('band').clientHeight = 200;
@@ -83,6 +87,7 @@ export async function openPage({ games = ['Paper Golem'], settings = {}, answers
   const snap = (more) => ({ libraries: [{ path: lib, name: 'Games', missing: false }], games: shelf.map((g) => ({ ...g })), hidden: 0, covers_dir: null, scanning: false, settings: { home: true, lib: 'all', calm: true, ...settings }, ...more });
   const known = {
     shelf_options: () => null, load_state: () => snap(), initial_arg: () => null, shelf_news: () => null, ended_badly: () => false, last_good_copy: () => null,
+    words: ({ chosen }) => wordsOf(chosen || lang),
     patch_game: ({ path, patch }) => ({ ...Object.assign(shelf.find((g) => g.path === path), patch) }),
     play: ({ path }) => { const g = shelf.find((x) => x.path === path); g.plays++; g.last_played = Date.now(); return { game: { ...g }, launched: true }; },
     hide_game: ({ path, hidden }) => (hidden ? snap({ games: shelf.filter((g) => g.path !== path), hidden: 1 }) : snap()),
@@ -90,7 +95,7 @@ export async function openPage({ games = ['Paper Golem'], settings = {}, answers
   };
   const win = { setTheme: async () => {}, setFullscreen: async () => {}, isFullscreen: async () => false, show: async () => {}, close() {}, destroy: async () => { calls.push(['closed']); } };
   const context = vm.createContext({
-    document, location: { origin: 'http://tauri.localhost' }, localStorage: { getItem: () => null, setItem() {} }, innerWidth: 1280, innerHeight: 820, devicePixelRatio: 1, performance, navigator: {}, console,
+    KURA_WORDS: words, document, location: { origin: 'http://tauri.localhost' }, localStorage: { getItem: () => null, setItem() {} }, innerWidth: 1280, innerHeight: 820, devicePixelRatio: 1, performance, navigator: {}, console,
     setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); t.unref(); return t; }, clearTimeout, Image: Picture, Path2D: class {}, KeyboardEvent: class {}, matchMedia: () => ({ matches: true }), getComputedStyle: () => ({ colorScheme: 'dark', gridTemplateColumns: 'a b', getPropertyValue: () => '' }),
     ResizeObserver: class { constructor(fn) { this.fn = fn; } observe() { watchers.add(this); } disconnect() { watchers.delete(this); } },
     OffscreenCanvas: class { constructor() { return make('canvas'); } }, fetch: async (url) => { asked.push(url); return { blob: async () => url }; }, createImageBitmap: async (url) => { const [w, h] = await picture(url); return { width: w, height: h, close() {} }; },
@@ -101,7 +106,7 @@ export async function openPage({ games = ['Paper Golem'], settings = {}, answers
     },
   });
   vm.runInContext('globalThis.window = globalThis', context);
-  for (const file of ['problems.js', 'themes.js', 'pictures.js', 'app.js']) vm.runInContext(read(file), context, { filename: file });
+  for (const file of ['words.js', 'problems.js', 'themes.js', 'pictures.js', 'app.js']) vm.runInContext(read(file), context, { filename: file });
   await tick(5);
   return {
     calls, asked, shelf, snap, dialog: context.__TAURI__.dialog,

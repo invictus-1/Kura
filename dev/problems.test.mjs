@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-// Read as text: it's a plain script for the window, not a module.
-const source = readFileSync(new URL('../ui/problems.js', import.meta.url), 'utf8');
-const { placeOf, noted, aboutPictures } = new Function('window', `${source}; return { placeOf, noted, aboutPictures };`)({});
+// Read as text: they are plain scripts for the window, not modules.
+const source = ['words.js', 'problems.js'].map((name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8').replace("'use strict';", '')).join('\n');
+const load = (window) => new Function('window', `${source}; return { placeOf, noted, aboutPictures };`)(window);
+const { placeOf, noted, aboutPictures } = load({});
 
 test('a page error gives its place and nothing else', () => {
   globalThis.location = { origin: 'http://tauri.localhost' };
@@ -29,4 +30,8 @@ test('an error while looking at pictures is left out', () => {
   delete globalThis.S;
 });
 
-test('a time is shown as it was', () => assert.equal(noted('2026-12-03 06:05'), '3 Dec 06:05'));
+test('a time is shown as it was', () => {
+  assert.equal(noted('2026-12-03 06:05'), '3 Dec 06:05');
+  assert.equal(load({ KURA_WORDS: { lang: 'de' } }).noted('2026-12-03 06:05'), '3. Dez. 06:05');
+  assert.equal(load({ KURA_WORDS: { lang: 'ja' } }).noted('2026-12-03 06:05'), '12月3日 06:05');
+});
