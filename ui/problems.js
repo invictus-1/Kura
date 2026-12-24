@@ -3,7 +3,7 @@
 
 // The problem log (src-tauri/src/problems.rs) in the window: the Problems page, the notices at a start, and errors in
 // the page itself. Those are noted as a line and a column of Kura's own code, never with their text.
-// Loaded before app.js, so errors there are noted too. What opens the page uses app.js's helpers.
+// Loaded after words.js and before app.js, so errors there are noted too. What opens the page uses app.js's helpers.
 'use strict';
 
 /** The line and column where an error started, from its stack. The text in front is cut off first, and only places in
@@ -42,39 +42,39 @@ function watchPage(call) {
 }
 if (window.__TAURI__) watchPage(window.__TAURI__.core.invoke);
 
-/** "2026-12-12 16:40" as "12 Dec 16:40". */
+/** "2026-12-12 16:40" as "12 Dec 16:40", or as the language writes it. */
 function noted(when) {
   const [y, m, d, h, min] = when.split(/\D/).map(Number);
-  return `${new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  return `${new Date(y, m - 1, d).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} ${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
 async function problemsDialog() {
   $('crashed').hidden = true;
   let report = '';
   const none = el('p', { id: 'problems-none' }), list = el('ul', { id: 'problems-list' }), text = el('pre', { id: 'problems-report', tabindex: 0, 'aria-labelledby': 'report-title' });
-  const whole = el('div', { id: 'problems-whole' }, el('b', { id: 'report-title' }, 'Report'), el('p', {}, 'This is all that gets copied. Kura never sends it: paste it wherever you ask for help.'), text);
+  const whole = el('div', { id: 'problems-whole' }, el('b', { id: 'report-title' }, tr('Report')), el('p', {}, tr('This is all that gets copied. Kura never sends it: paste it wherever you ask for help.')), text);
   const on = el('input', { id: 'problems-on', class: 'switch', type: 'checkbox', role: 'switch', onchange: () => change(invoke('record_problems', { on: on.checked }), '') });
-  const keep = el('label', { id: 'problems-keep' }, el('span', {}, 'Keep a list of problems', el('small', {}, 'Turning it off also deletes the list')), on);
-  const stuck = el('p', { id: 'problems-stuck', role: 'alert' }, 'That didn’t work, so nothing has changed. Another program may be using the file with the list. Wait a moment and try again.');
+  const keep = el('label', { id: 'problems-keep' }, el('span', {}, tr('Keep a list of problems'), el('small', {}, tr('Turning it off also deletes the list'))), on);
+  const stuck = el('p', { id: 'problems-stuck', role: 'alert' }, tr('That didn’t work, so nothing has changed. Another program may be using the file with the list. Wait a moment and try again.'));
   stuck.hidden = true;
   const said = el('span', { id: 'problems-said', role: 'status' });
-  const title = el('h2', { id: 'problems-title', tabindex: -1 }, 'Problems');
+  const title = el('h2', { id: 'problems-title', tabindex: -1 }, tr('Problems'));
   const clear = el('button', { id: 'problems-clear', class: 'kr-btn', onclick: async () => {
-    await change(invoke('clear_problems'), 'Deleted.');
+    await change(invoke('clear_problems'), tr('Deleted.'));
     if (clear.hidden) title.focus(); // the button is gone with the list
-  } }, 'Delete all');
+  } }, tr('Delete all'));
   const copy = el('button', { id: 'problems-copy', class: 'kr-btn', onclick: () => {
     // What is on the screen, not what may have been added since.
-    navigator.clipboard.writeText(report).then(() => { said.textContent = 'Copied.'; }, () => { said.textContent = 'Couldn’t copy it. Select the report above instead.'; });
-  } }, 'Copy report');
+    navigator.clipboard.writeText(report).then(() => { said.textContent = tr('Copied.'); }, () => { said.textContent = tr('Couldn’t copy it. Select the report above instead.'); });
+  } }, tr('Copy report'));
 
   function paint(log) {
     ({ report } = log);
     const some = log.list.length > 0;
-    none.textContent = !log.kept ? 'Kura runs as administrator now, and keeps no list then.' : some ? '' : log.on ? 'The list is empty.' : 'Recording is off.';
+    none.textContent = !log.kept ? tr('Kura runs as administrator now, and keeps no list then.') : some ? '' : log.on ? tr('The list is empty.') : tr('Recording is off.');
     list.replaceChildren(...log.list.map((p) => el('li', {},
-      el('div', {}, el('b', {}, p.place), el('small', {}, noted(p.when) + (p.times > 1 ? `, ${fmt(p.times)} times` : ''))),
-      el('span', {}, p.what), el('p', {}, p.fix), el('small', {}, [`code ${p.code}`, p.detail, p.spot, `Kura ${p.version}`].filter(Boolean).join(' · ')))));
+      el('div', {}, el('b', {}, p.place), el('small', {}, p.times > 1 ? tn('{when}, {n} times', p.times, { when: noted(p.when) }) : noted(p.when))),
+      el('span', {}, p.what), el('p', {}, p.fix), el('small', {}, [tr('code {code}||number of a kind of problem', { code: String(p.code) }), p.detail, p.spot, `Kura ${p.version}`].filter(Boolean).join(' · ')))));
     text.textContent = report;
     for (const e of [list, whole, copy, clear]) e.hidden = !some;
     keep.hidden = !log.kept;
@@ -93,19 +93,32 @@ async function problemsDialog() {
   await read().catch(() => {});
   const d = dialog(title,
     el('div', { id: 'problems-scroll', tabindex: 0, role: 'group', 'aria-labelledby': 'problems-title' },
-      el('p', {}, 'When something goes wrong, Kura writes down what, in which part of it, and when, so it’s easier to fix. It never writes down names of games, folders or pictures, or anything you type. The list stays on this PC, and Kura removes entries older than 30 days. The same problem is written down only once in a few days, even if it happens more often. Crashes are always written down.'),
+      el('p', {}, tr('When something goes wrong, Kura writes down what, in which part of it, and when, so it’s easier to fix. It never writes down names of games, folders or pictures, or anything you type. The list stays on this PC, and Kura removes entries older than 30 days. The same problem is written down only once in a few days, even if it happens more often. Crashes are always written down.')),
       none, list, whole, el('div', { class: 'options' }, keep), stuck),
-    el('div', { class: 'row' }, said, clear, copy, el('button', { id: 'problems-close', class: 'kr-btn kr-btn--play', onclick: closeLayer }, 'Done')));
+    el('div', { class: 'row' }, said, clear, copy, el('button', { id: 'problems-close', class: 'kr-btn kr-btn--play', onclick: closeLayer }, tr('Done'))));
   d.id = 'problems';
   d.setAttribute('aria-labelledby', 'problems-title');
   title.focus();
 }
 
 const SHELF_NEWS = {
-  back: ['Your shelf comes from an older copy.', 'Its file was damaged, empty or missing, so Kura went back to how it was at an earlier start. Check your libraries, favorites and play counts. A damaged file is kept in Kura’s folder.'],
-  empty: ['Your shelf starts empty.', 'Its file was damaged or missing, and there was no good copy. Your games aren’t touched: add your libraries again if they’re missing. Favorites and play counts start over. What was left of the old files is kept in Kura’s folder.'],
-  locked: ['Kura can’t save your shelf now.', 'It couldn’t read its file or the spare copy, so what you see may be old or empty, and what you change is lost. Another program may be using them. Close Kura and open it again in a while. If that doesn’t help, look at kura.json and kura.json.bak in Kura’s folder.'],
+  back: () => [tr('Your shelf comes from an older copy.'), tr('Its file was damaged, empty or missing, so Kura went back to how it was at an earlier start. Check your libraries, favorites and play counts. A damaged file is kept in Kura’s folder.')],
+  empty: () => [tr('Your shelf starts empty.'), tr('Its file was damaged or missing, and there was no good copy. Your games aren’t touched: add your libraries again if they’re missing. Favorites and play counts start over. What was left of the old files is kept in Kura’s folder.')],
+  locked: () => [tr('Kura can’t save your shelf now.'), tr('It couldn’t read its file or the spare copy, so what you see may be old or empty, and what you change is lost. Another program may be using them. Close Kura and open it again in a while. If that doesn’t help, look at kura.json and kura.json.bak in Kura’s folder.')],
 };
+
+let noticed = {}; // { news, crashed }: what the last start has to say
+/** The notices, in the language of now. */
+function noticeWords() {
+  $('crashed').querySelector('p').replaceChildren(el('b', {}, tr('Kura didn’t close properly last time.')), gap(), tr('What it knows about that is in Settings, under Problems.'));
+  $('crashed-close').textContent = tr('Dismiss');
+  $('crashed-show').textContent = tr('Show me');
+  $('shelf-news-folder').textContent = tr('Open folder');
+  $('shelf-news-close').textContent = tr('OK');
+  if (!noticed.news) return;
+  const [title, text] = SHELF_NEWS[noticed.news[0]]();
+  $('shelf-news').querySelector('p').replaceChildren(el('b', {}, title), gap(), sentences(text, noticed.crashed && tr('Kura also didn’t close properly last time: see Settings, under Problems.')));
+}
 
 /** Said once at a start: that something happened to the shelf, and that Kura ended without closing. */
 async function startNotices() {
@@ -115,11 +128,11 @@ async function startNotices() {
   $('crashed-close').onclick = close('crashed');
   $('crashed-show').onclick = problemsDialog;
   $('shelf-news-close').onclick = close('shelf-news');
+  noticed = { news, crashed };
+  noticeWords();
   if (!news) { $('crashed').hidden = !crashed; return; }
   const [what, folder] = news;
   $('shelf-news').dataset.what = what;
-  $('shelf-news').querySelector('p').replaceChildren(el('b', {}, SHELF_NEWS[what][0]), ` ${SHELF_NEWS[what][1]}`,
-    crashed ? ' Kura also didn’t close properly last time: see Settings, under Problems.' : '');
   $('shelf-news-folder').onclick = () => invoke('open_path', { path: folder, select: false });
   $('shelf-news').hidden = false;
 }

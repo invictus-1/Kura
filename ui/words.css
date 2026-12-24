@@ -1,0 +1,26 @@
+/* Fonts for the languages Kura's own fonts don't have. The same character is drawn differently in Chinese and in
+   Japanese, so Chinese gets its own font first. The drawn Japanese in the themes keeps --font-display. */
+:root:lang(zh) { --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif; }
+:root:lang(ko) { --font-sans: "Malgun Gothic", "Noto Sans CJK KR", system-ui, sans-serif; }
+/* The titles' fonts have no Russian, Chinese or Korean letters. The name beside the logo keeps its own. */
+:root:is(:lang(ru), :lang(zh), :lang(ko)) :is(h1, h2, .blank b) { --title: var(--font-sans); --title-weight: 700; }
+/* Whole words stay together, and in Japanese whole phrases. */
+:root:lang(ko) { word-break: keep-all; }
+:root:lang(ja) { word-break: auto-phrase; }
+
+/* The list's last two columns hold a few words in every language: one line, wide enough for the longest. */
+.kr-row__cell:nth-last-child(-n + 2) { width: 128px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kr-row__cell--data:last-child { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+
+/* A name that needs the whole row gets it: its shortcut goes to a second line, which isn't shown. */
+#rail .kr-rail__row:has(.kr-rail__key) { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+#rail .kr-rail__row:has(.kr-rail__key) .kr-rail__name { flex: 1 0 auto; max-width: 100%; line-height: 36px; }
+
+/* The search field says how many there are. In a small window the text ends in "…", and is whole in the tooltip. */
+#bar .kr-input { min-width: min(215px, 17vw); }
+#bar .kr-input input { text-overflow: ellipsis; }
+#bar .where { flex-shrink: 1; }
+#bar .kr-select { flex: 0 1 auto; min-width: 84px; text-overflow: ellipsis; }
+#bar .kr-range { flex: 0 1 100px; min-width: 44px; }
+@media (max-width: 900px) { .brand { width: auto; padding-right: 14px; } #bar:has(.where) .kr-range { display: none; } }
+@container page (max-width: 420px) { .page-title { max-width: 100%; } .page-title h1 { font-size: 22px; line-height: 30px; } }

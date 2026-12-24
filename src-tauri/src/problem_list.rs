@@ -13,7 +13,7 @@ pub const APP: &str = "Kura";
 /// The app's own source files, the only names an entry may give as its place. A test compares them
 /// with the folders in `SOURCES`. None is named after a kind of game.
 pub const FILES: &[&str] = &[
-    "images.rs", "library.rs", "main.rs", "packs.rs", "placement.rs", "problem_list.rs", "problems.rs", "problems_test.rs", "setup.rs", "trouble.rs", "webview2.rs",
+    "images.rs", "library.rs", "main.rs", "packs.rs", "placement.rs", "problem_list.rs", "problems.rs", "problems_test.rs", "setup.rs", "trouble.rs", "webview2.rs", "words.rs", "words_list.rs",
 ];
 #[cfg(test)]
 pub const SOURCES: &[&str] = &["src"];

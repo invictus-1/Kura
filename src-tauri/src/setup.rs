@@ -6,6 +6,7 @@
 //! (Seikatsu updates Kura that way).
 
 use crate::trouble::{quietly, raised};
+use crate::words::{fill, sentences, tr};
 use mslnk::ShellLink;
 use serde::Serialize;
 use std::os::windows::ffi::OsStringExt;
@@ -85,11 +86,11 @@ pub fn install(desktop: bool) -> Result<(), String> {
     let dir = dir();
     let (exe, fresh) = (dir.join(EXE), dir.join(format!("Kura-{}-{}.new", std::process::id(), crate::now_ms() as u64)));
     if !direct(&dir) {
-        return Err("The install folder is linked or unavailable. Check the folder and try again.".into());
+        return Err(tr("The install folder is linked or unavailable. Check the folder and try again.").into());
     }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make {}. {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| fill("Couldn't make {folder}. {why}", &[("folder", &dir.display()), ("why", &e)]))?;
     if !direct(&exe) || !direct(&fresh) {
-        return Err("Kura's install files are linked or unavailable.".into());
+        return Err(tr("Kura's install files are linked or unavailable.").into());
     }
     // Never truncate an existing file, including a hard link at a staging name.
     let copy = || -> std::io::Result<()> {
@@ -100,7 +101,7 @@ pub fn install(desktop: bool) -> Result<(), String> {
     };
     if let Err(e) = copy() {
         let _ = std::fs::remove_file(&fresh);
-        return Err(format!("Couldn't copy Kura. {e}"));
+        return Err(fill("Couldn't copy Kura. {why}", &[("why", &e)]));
     }
     if let Err(e) = close_open(&exe) {
         let _ = std::fs::remove_file(&fresh);
@@ -117,19 +118,19 @@ pub fn install(desktop: bool) -> Result<(), String> {
     }
     if moved.is_err() {
         let _ = std::fs::remove_file(&fresh);
-        return Err("Kura is open. Close it and try again.".into());
+        return Err(tr("Kura is open. Close it and try again.").into());
     }
     let link = |to: PathBuf| -> Result<(), String> {
         if !shortcut_path(&to) {
-            return Err("The shortcut folder is linked or unavailable.".into());
+            return Err(tr("The shortcut folder is linked or unavailable.").into());
         }
-        let mut l = ShellLink::new(&exe).map_err(|e| format!("Couldn't make the shortcut. {e}"))?;
+        let mut l = ShellLink::new(&exe).map_err(|e| fill("Couldn't make the shortcut. {why}", &[("why", &e)]))?;
         l.set_working_dir(Some(dir.display().to_string()));
-        l.create_lnk(to).map_err(|e| format!("Couldn't make the shortcut. {e}"))
+        l.create_lnk(to).map_err(|e| fill("Couldn't make the shortcut. {why}", &[("why", &e)]))
     };
     // First, so Windows can remove Kura whatever happens next.
     if test_dir().is_none() {
-        register(&dir, &exe).map_err(|e| format!("Couldn't add Kura to Windows' app list. {e}"))?;
+        register(&dir, &exe).map_err(|e| fill("Couldn't add Kura to Windows' app list. {why}", &[("why", &e)]))?;
     }
     if desktop {
         let _ = link(desktop_link()); // a locked or moved desktop is no reason to fail
@@ -277,7 +278,7 @@ fn forget_problems(home: &Path, _admin: bool) -> bool {
 /// itself keeps, by name. As administrator nothing behind a link is touched. Says what had to stay.
 fn empty(data: &Path, shelf: bool, _admin: bool) -> String {
     if !direct(data) {
-        return format!("{} may lead through a link or be unavailable. Nothing in it was deleted. ", data.display());
+        return fill("{folder} may lead through a link or be unavailable. Nothing in it was deleted.", &[("folder", &data.display())]);
     }
     let _ = std::fs::remove_dir_all(data.join("cache"));
     if !shelf {
@@ -302,7 +303,7 @@ fn empty(data: &Path, shelf: bool, _admin: bool) -> String {
     if gone {
         return String::new();
     }
-    format!("Some of your shelf couldn't be deleted. What is left of it is in {}. ", data.display())
+    fill("Some of your shelf couldn't be deleted. What is left of it is in {folder}.", &[("folder", &data.display())])
 }
 
 /// Removes a folder with nothing in it. Windows would also remove a link to a full one.
@@ -321,23 +322,23 @@ pub fn uninstall(forget: bool) -> Result<String, String> {
     // handled below: only the link goes, never what it leads to.
     if !removal_root(&dir()) || !removal_root(&crate::trouble::home()) || !removal_root(&data)
         || web && ["APPDATA", "LOCALAPPDATA"].iter().any(|b| !removal_root(&env(b).join("dev.seikatsu.kura"))) {
-        return Err("The program or data folder is linked or unreadable. Nothing was removed.".into());
+        return Err(tr("The program or data folder is linked or unreadable. Nothing was removed.").into());
     }
     let admin = raised();
     // Before anything is gone: what stays behind a link would have no uninstaller any more.
     if !direct(&dir().join(EXE)) {
-        return Err(format!("{} may lead through a link or be unavailable. Check the install folder before removing Kura.", dir().display()));
+        return Err(fill("{folder} may lead through a link or be unavailable. Check the install folder before removing Kura.", &[("folder", &dir().display())]));
     }
     close_open(&dir().join(EXE))?;
-    let mut left = String::new();
+    let mut left = Vec::new();
     let home = crate::trouble::home();
     if !forget_problems(&home, admin) {
-        left += &format!("The list of problems couldn't be deleted. It names no games, only what went wrong and when, and is in {}. ", home.join("Problems").display());
+        left.push(fill("The list of problems couldn't be deleted. It names no games, only what went wrong and when, and is in {folder}.", &[("folder", &home.join("Problems").display())]));
     }
     if direct(&home) {
         remove_empty(&home);
     }
-    left += &empty(&crate::data_dir(), forget, admin);
+    left.push(empty(&crate::data_dir(), forget, admin));
     // The window's place and the browser part's own files.
     if forget && test_dir().is_none() && crate::test_data().is_none() {
         for base in ["APPDATA", "LOCALAPPDATA"] {
@@ -352,7 +353,7 @@ pub fn uninstall(forget: bool) -> Result<String, String> {
                 }
             }
             if own.exists() {
-                left += &format!("Some of the window's own files couldn't be deleted. You can delete the folder {} yourself. ", own.display());
+                left.push(fill("Some of the window's own files couldn't be deleted. You can delete the folder {folder} yourself.", &[("folder", &own.display())]));
             }
         }
     }
@@ -360,14 +361,14 @@ pub fn uninstall(forget: bool) -> Result<String, String> {
         if shortcut_path(&shortcut) {
             let _ = std::fs::remove_file(&shortcut);
         } else {
-            left += "A shortcut could not safely be removed. ";
+            left.push(tr("A shortcut could not safely be removed.").into());
         }
     }
     if test_dir().is_none() {
         let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(KEY);
     }
     REMOVED.store(true, Ordering::SeqCst);
-    Ok(left.trim_end().into())
+    Ok(sentences(&left))
 }
 
 static REMOVED: AtomicBool = AtomicBool::new(false);
@@ -474,7 +475,7 @@ fn only_the_setup_browser_child() {
 }
 
 pub fn launch() -> Result<(), String> {
-    quietly(|| Command::new(dir().join(EXE)).current_dir(dir()).spawn()).map(|_| ()).map_err(|e| format!("Couldn't open Kura. {e}"))
+    quietly(|| Command::new(dir().join(EXE)).current_dir(dir()).spawn()).map(|_| ()).map_err(|e| fill("Couldn't open Kura. {why}", &[("why", &e)]))
 }
 
 fn wait_for_exit(mut closed: impl FnMut() -> bool, mut pause: impl FnMut()) -> bool {
@@ -504,7 +505,7 @@ fn close_open(exe: &Path) -> Result<(), String> {
     if wait_for_exit(|| running(exe).is_some_and(|ids| ids.is_empty()), || std::thread::sleep(Duration::from_millis(250))) {
         Ok(())
     } else {
-        Err("Kura may still be open. Close Kura, wait for it to finish saving and try again.".into())
+        Err(tr("Kura may still be open. Close Kura, wait for it to finish saving and try again.").into())
     }
 }
 

@@ -5,6 +5,7 @@
 
 use crate::problem_list::Problem;
 use crate::problems::{self, Detail};
+use crate::words::{fill, tr};
 use serde::Serialize;
 use std::cell::Cell;
 use std::panic::Location;
@@ -150,8 +151,17 @@ pub struct ProblemsDto {
     /// False: Kura runs as administrator and keeps no list.
     kept: bool,
     list: Vec<ProblemDto>,
-    /// Exactly what "Copy report" copies.
+    /// Exactly what "Copy report" copies. Always English, so whoever helps can read it.
     report: String,
+}
+
+/// The one thing an entry can say besides its problem, for the page.
+fn detail(said: String) -> String {
+    match (said.strip_prefix("Windows error "), said.strip_prefix("page ").and_then(|p| p.split_once(':'))) {
+        (Some(n), _) => fill("Windows error {n}", &[("n", &n)]),
+        (_, Some((line, column))) => fill("page {line}:{column}||a line and a column in Kura's own page", &[("line", &line), ("column", &column)]),
+        _ => said,
+    }
 }
 
 #[tauri::command(async)]
@@ -159,7 +169,7 @@ pub fn problem_log() -> ProblemsDto {
     // The list first: it reads the file again if that failed before, and so decides what is on.
     let list = problems::list()
         .into_iter()
-        .map(|p| ProblemDto { when: p.when, version: p.version, place: p.place, what: p.what, fix: p.fix, code: p.code, detail: p.detail, spot: p.spot, times: p.times })
+        .map(|p| ProblemDto { when: p.when, version: p.version, place: tr(p.place), what: tr(p.what), fix: tr(p.fix), code: p.code, detail: detail(p.detail), spot: p.spot, times: p.times })
         .collect();
     ProblemsDto { on: problems::is_on(), kept: KEPT.load(SeqCst), list, report: problems::report() }
 }

@@ -14,7 +14,7 @@ use std::{
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{fnv, guarded, images, key, lock, time_ms, trouble, Core};
+use crate::{fnv, guarded, images, key, lock, time_ms, trouble, words::fill, Core};
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -355,7 +355,7 @@ pub fn launch(exe: &Path) -> Result<(), String> {
     let damaged = |e: i32| matches!(e, 129 | 188..=202 | 216);
     let sorry = || {
         trouble::no_game();
-        Err(format!("{} can't run on this PC. It may be damaged.", exe.display()))
+        Err(fill("{file} can't run on this PC. It may be damaged.", &[("file", &exe.display())]))
     };
     let is_exe = exe.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"));
     if is_exe {
@@ -381,10 +381,10 @@ pub fn launch(exe: &Path) -> Result<(), String> {
         c if c > 32 => Ok(()),
         // The same answer as for "no" at Windows' question, so the reason behind it decides.
         5 if damaged(why) => sorry(),
-        5 => Err(format!("{} wasn't started: Windows didn't allow it, or you said no.", exe.display())),
+        5 => Err(fill("{file} wasn't started: Windows didn't allow it, or you said no.", &[("file", &exe.display())])),
         c => {
             trouble::no_game();
-            Err(format!("Couldn't start {} (Windows error {c}).", exe.display()))
+            Err(fill("Couldn't start {file} (Windows error {n}).", &[("file", &exe.display()), ("n", &c)]))
         }
     }
 }

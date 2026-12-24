@@ -24,7 +24,7 @@ use std::{
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::{guarded, lock, time_ms, trouble, wolf};
+use crate::{guarded, lock, time_ms, trouble, wolf, wolf::Closed, words::{count, fill, tr}};
 
 /// No picture worth showing is bigger than this on disk.
 pub const MAX_PICTURE: u64 = 256 << 20;
@@ -34,7 +34,7 @@ pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     let f = fs::File::open(path).map_err(|e| e.to_string())?;
     let len = f.metadata().map_err(|e| e.to_string())?.len();
     if len > max {
-        return Err("This file is too big.".into());
+        return Err(tr("This file is too big.").into());
     }
     let mut b = Vec::with_capacity(len as usize);
     f.take(max).read_to_end(&mut b).map_err(|e| e.to_string())?;
@@ -47,7 +47,7 @@ pub fn decode(data: &[u8]) -> Result<image::DynamicImage, String> {
     let open = || image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().map_err(|e| e.to_string());
     let (w, h) = open()?.into_dimensions().map_err(|e| e.to_string())?;
     if w.max(h) > 65_535 {
-        return Err("This picture is too big.".into()); // a very long one is small until it's resized
+        return Err(tr("This picture is too big.").into()); // a very long one is small until it's resized
     }
     let _turn = (w as u64 * h as u64 > 16_000_000).then(|| lock(&HUGE));
     open()?.decode().map_err(|e| e.to_string())
@@ -147,7 +147,7 @@ pub fn decrypt(d: Vec<u8>) -> Result<Vec<u8>, String> {
         return Ok(d);
     }
     if d.len() < HEADER_LEN * 2 {
-        return Err("File too short".into());
+        return Err(tr("This file is too short to be a picture.").into());
     }
     let mut out = d[HEADER_LEN..].to_vec();
     out[..16].copy_from_slice(&PNG_HEAD);
@@ -179,7 +179,7 @@ impl ImageSet {
             Source::Plain => read_capped(&e.path, MAX_PICTURE),
             Source::Rpgm => decrypt(read_capped(&e.path, MAX_PICTURE)?),
             Source::Wolf { arc, file } => {
-                let a = self.archives.get(arc).ok_or("That archive is no longer open.")?;
+                let a = self.archives.get(arc).ok_or_else(|| tr("That archive is no longer open."))?;
                 a.read(&a.files[file], None)
             }
         }
@@ -277,13 +277,19 @@ impl ImageSet {
             });
         }
         let kind = if !self.wolf_labels.is_empty() {
-            format!("WOLF RPG archives ({})", self.wolf_labels.join(", "))
+            let label = |l: &String| match l.as_str() {
+                "no key" => tr("no key||how a game's archive is locked").to_string(),
+                "plain" => tr("not encrypted||how a game's pictures are kept").to_string(),
+                _ => l.clone(),
+            };
+            let labels: Vec<_> = self.wolf_labels.iter().map(label).collect();
+            fill("WOLF RPG archives ({versions})", &[("versions", &labels.join(", "))])
         } else if rpgm == 0 {
-            "not encrypted".into()
+            tr("not encrypted||how a game's pictures are kept").into()
         } else if mz {
-            "MZ encrypted (.png_)".into()
+            tr("MZ encrypted (.png_)||how a game's pictures are kept").into()
         } else {
-            "MV encrypted (.rpgmvp)".into()
+            tr("MV encrypted (.rpgmvp)||how a game's pictures are kept").into()
         };
         SetView {
             id: self.id,
@@ -424,29 +430,41 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>, archives: &
     }
 }
 
-/// "Picture.wolf uses ..." for one archive, "3 archives use ..." for several.
-fn archive_notes(failed: Vec<(String, String)>) -> Vec<String> {
-    let mut by_msg: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (name, msg) in failed {
-        by_msg.entry(msg).or_default().push(name);
+/// One sentence for each reason, with the archive's name, or how many there are.
+fn archive_notes(failed: Vec<(String, Closed)>) -> Vec<String> {
+    let mut by_reason: BTreeMap<Closed, Vec<String>> = BTreeMap::new();
+    for (name, why) in failed {
+        by_reason.entry(why).or_default().push(name);
     }
-    by_msg
+    by_reason
         .into_iter()
-        .map(|(msg, names)| {
-            if names.len() == 1 {
-                format!("{} {msg}", names[0])
-            } else {
-                let msg = msg.strip_prefix("uses ").map(|m| format!("use {m}")).unwrap_or(msg);
-                format!("{} archives {msg}", names.len())
-            }
+        .map(|(why, names)| match (why, names.as_slice()) {
+            (Closed::Encryption(e), [name]) => fill("{name} uses {encryption} encryption, which Kura can't open yet.", &[("name", name), ("encryption", &e)]),
+            (Closed::Encryption(e), all) => count("{n} archives use {encryption} encryption, which Kura can't open yet.", all.len(), &[("encryption", &e)]),
+            (Closed::Key, [name]) => fill("{name} couldn't be opened: its key isn't one Kura knows.", &[("name", name)]),
+            (Closed::Key, all) => count("{n} archives couldn't be opened: their keys aren't ones Kura knows.", all.len(), &[]),
+            (Closed::Unknown, [name]) => fill("{name} couldn't be opened: it isn't a WOLF archive Kura knows.", &[("name", name)]),
+            (Closed::Unknown, all) => count("{n} archives couldn't be opened: they aren't WOLF archives Kura knows.", all.len(), &[]),
+            (Closed::Other(why), [name]) => fill("{name} couldn't be opened. {why}", &[("name", name), ("why", &why)]),
+            (Closed::Other(why), all) => count("{n} archives couldn't be opened. {why}", all.len(), &[("why", &why)]),
         })
         .collect()
+}
+
+#[test]
+fn archives_that_stay_closed_are_named_or_counted() {
+    let notes = |all: &[(&str, Closed)]| archive_notes(all.iter().map(|(n, c)| (n.to_string(), c.clone())).collect());
+    let pro = Closed::Encryption("WOLF Pro 2+".into());
+    assert_eq!(notes(&[("a.wolf", pro.clone())]), ["a.wolf uses WOLF Pro 2+ encryption, which Kura can't open yet."]);
+    assert_eq!(notes(&[("a.wolf", pro.clone()), ("b.wolf", Closed::Key), ("c.wolf", pro.clone())]).len(), 2);
+    crate::words::set(crate::words::Lang::Ru);
+    assert!(notes(&[("a", pro.clone()), ("b", pro.clone())])[0].contains("2 архива"), "{:?}", notes(&[("a", pro.clone()), ("b", pro)]));
 }
 
 pub fn scan(input: &Path, id: u64) -> Result<ImageSet, String> {
     let root = if input.is_file() { input.parent().unwrap_or(input).to_path_buf() } else { input.to_path_buf() };
     if !root.is_dir() {
-        return Err(crate::MOVED.into());
+        return Err(crate::moved());
     }
     let mut entries = Vec::new();
     let mut wolf_paths = Vec::new();
@@ -455,13 +473,13 @@ pub fn scan(input: &Path, id: u64) -> Result<ImageSet, String> {
 
     // Open the WOLF archives, a few side by side; keep the ones that hold pictures.
     wolf_paths.sort();
-    let mut opened: Vec<(PathBuf, Result<wolf::Archive, String>)> = Vec::new();
+    let mut opened: Vec<(PathBuf, Result<wolf::Archive, Closed>)> = Vec::new();
     let mut listed = 0;
     for few in wolf_paths.chunks(4) {
         if listed > 1_000_000 {
             break; // far more than any game has
         }
-        opened.par_extend(few.par_iter().map(|p| (p.clone(), guarded(|| wolf::open(p)))));
+        opened.par_extend(few.par_iter().map(|p| (p.clone(), guarded(|| Ok(wolf::open(p))).unwrap_or_else(|e| Err(e.into())))));
         listed += opened[opened.len() - few.len()..].iter().map(|(_, a)| a.as_ref().map_or(0, |a| a.files.len())).sum::<usize>();
     }
     let mut archives = Vec::new();
@@ -604,7 +622,7 @@ pub fn export(
 ) -> Result<(usize, usize), String> {
     fs::create_dir_all(dir).map_err(|e| {
         trouble::no_copy(&e);
-        format!("Couldn't create {}: {e}", dir.display())
+        fill("Couldn't create {folder}: {why}", &[("folder", &dir.display()), ("why", &e)])
     })?;
     let mut used = HashSet::new();
     let (mut written, mut failed) = (0, 0);
@@ -635,7 +653,7 @@ pub fn export(
         loop {
             if used.insert(out.to_string_lossy().to_lowercase()) && reserve_picture(&out, &data).map_err(|e| {
                 trouble::no_copy(&e);
-                format!("Couldn't write {}: {e}", out.display())
+                fill("Couldn't write {file}: {why}", &[("file", &out.display()), ("why", &e)])
             })? {
                 break;
             }

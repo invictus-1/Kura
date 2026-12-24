@@ -5,6 +5,7 @@
 //! without it nothing would open. This gets it from Microsoft first. The same file is in every
 //! 生活 Suite setup that is built with Tauri.
 
+use crate::words::tr;
 use std::ffi::c_void;
 use std::path::Path;
 use std::process::Command;
@@ -28,7 +29,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// Shown instead of Kura, its setup or its uninstaller when someone started it with "Run as administrator".
 pub fn normal_start() {
-    let message = wide("Close this window and open Kura normally, without Run as administrator. This also applies to setup and removal.");
+    let message = wide(tr("Close this window and open Kura normally, without Run as administrator. This also applies to setup and removal."));
     unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), wide("Kura").as_ptr(), 0x40) };
 }
 
@@ -74,13 +75,13 @@ pub fn ensure(title: &str, quiet: bool) -> bool {
     }
     let say = |text: &str, kind: u32| unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), kind) };
     // OK and Cancel, with the information icon
-    if say("This PC is missing Microsoft WebView2, which draws the window.\n\nGet it from Microsoft now? It is free and takes about a minute.", 0x41) != 1 {
+    if say(tr("This PC is missing Microsoft WebView2, which draws the window.\n\nGet it from Microsoft now? It is free and takes about a minute."), 0x41) != 1 {
         return false;
     }
     if fetch_and_run(false) {
         return true;
     }
-    say("WebView2 couldn't be installed. Check your internet connection, then run this setup again.", 0x30);
+    say(tr("WebView2 couldn't be installed. Check your internet connection, then run this setup again."), 0x30);
     false
 }
 

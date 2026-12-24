@@ -11,6 +11,7 @@
 // Archives are read in place and never written. Newer schemes (WOLF 3.31 and later, the
 // ChaCha20 and Pro v2 ones) are recognised and reported as not supported yet.
 
+use crate::words::tr;
 use std::{
     collections::HashSet,
     fs::File,
@@ -86,7 +87,7 @@ fn read_at(f: &File, mut off: u64, buf: &mut [u8]) -> Result<(), String> {
     let mut done = 0;
     while done < buf.len() {
         match f.seek_read(&mut buf[done..], off) {
-            Ok(0) => return Err("The archive ends early.".into()),
+            Ok(0) => return Err(tr("The archive ends early.").into()),
             Ok(n) => {
                 done += n;
                 off += n as u64;
@@ -101,7 +102,7 @@ fn read_vec(f: &File, off: u64, len: u64) -> Result<Vec<u8>, String> {
     // Checked before making room for it: a damaged table can claim anything.
     let end = f.metadata().map_err(|e| e.to_string())?.len();
     if len > MAX_PICTURE as u64 || off.checked_add(len).is_none_or(|e| e > end) {
-        return Err("The archive's tables are damaged.".into());
+        return Err(tr("The archive's tables are damaged.").into());
     }
     let mut v = vec![0u8; len as usize];
     read_at(f, off, &mut v)?;
@@ -558,11 +559,30 @@ fn pro_v1_key(data_dir: &Path) -> Option<Vec<u8>> {
     None
 }
 
-pub fn open(path: &Path) -> Result<Archive, String> {
+/// Why an archive stays closed. `images::archive_notes` has the sentence for each.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Closed {
+    /// Locked in a way Kura can't open yet, by its name.
+    Encryption(String),
+    /// Its key isn't one Kura knows.
+    Key,
+    /// It isn't a WOLF archive Kura knows.
+    Unknown,
+    /// Damaged, or it couldn't be read: a sentence of its own.
+    Other(String),
+}
+
+impl From<String> for Closed {
+    fn from(why: String) -> Closed {
+        Closed::Other(why)
+    }
+}
+
+pub fn open(path: &Path) -> Result<Archive, Closed> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     if len < 32 {
-        return Err("This archive is empty.".into());
+        return Err(Closed::Other(tr("This archive is empty.").into()));
     }
     let mut head = vec![0u8; len.min(64) as usize];
     read_at(&file, 0, &mut head)?;
@@ -573,8 +593,8 @@ pub fn open(path: &Path) -> Result<Archive, String> {
     }
 }
 
-fn open_v8(file: File, len: u64, head: &[u8], path: &Path) -> Result<Archive, String> {
-    let short = || "This archive's header is cut short.".to_string();
+fn open_v8(file: File, len: u64, head: &[u8], path: &Path) -> Result<Archive, Closed> {
+    let short = || Closed::Other(tr("This archive's header is cut short.").into());
     let head_size = u32le(head, 4).ok_or_else(short)? as u64;
     let data_start = u64le(head, 8).ok_or_else(short)?;
     let name_start = u64le(head, 0x10).ok_or_else(short)?;
@@ -588,11 +608,11 @@ fn open_v8(file: File, len: u64, head: &[u8], path: &Path) -> Result<Archive, St
     let no_press = flags & 2 != 0;
 
     if (331..1000).contains(&cv) || cv >= 1010 {
-        let v = if cv >= 1010 { "WOLF Pro (v2 or later)".to_string() } else { format!("WOLF {}.{:02}", cv / 100, cv % 100) };
-        return Err(format!("uses {v} encryption, which Kura can't open yet."));
+        let v = if cv >= 1010 { "WOLF Pro 2+".to_string() } else { format!("WOLF {}.{:02}", cv / 100, cv % 100) };
+        return Err(Closed::Encryption(v));
     }
     if cv == 0x64 || cv == 0xC8 {
-        return Err("uses WOLF's ChaCha20 encryption, which Kura can't open yet.".into());
+        return Err(Closed::Encryption("WOLF ChaCha20".into()));
     }
     if name_start >= len || head_size == 0 || head_size > MAX_TABLE as u64 || (!no_press && len - name_start > MAX_TABLE as u64) {
         return Err(short());
@@ -654,10 +674,10 @@ fn open_v8(file: File, len: u64, head: &[u8], path: &Path) -> Result<Archive, St
         let Some(files) = t.list(ks.as_deref()) else { continue };
         return Ok(Archive { file, data_start, crypt: Crypt::V8 { huff_kb }, files, label });
     }
-    Err("couldn't be opened: its key isn't one Kura knows.".into())
+    Err(Closed::Key)
 }
 
-fn open_old(file: File, len: u64, enc: &[u8]) -> Result<Archive, String> {
+fn open_old(file: File, len: u64, enc: &[u8]) -> Result<Archive, Closed> {
     let mut keys: Vec<(String, [u8; 12])> = Vec::new();
     // v6 headers have the high halves of four 64-bit offsets at zero, which hands over the
     // whole 12-byte key whatever string it came from.
@@ -708,7 +728,7 @@ fn open_old(file: File, len: u64, enc: &[u8]) -> Result<Archive, String> {
         let Some(files) = t.list(None) else { continue };
         return Ok(Archive { file, data_start, crypt: Crypt::Old { key, version }, files, label });
     }
-    Err("couldn't be opened: it isn't a WOLF archive Kura knows.".into())
+    Err(Closed::Unknown)
 }
 
 // ------------------------------------------------------------------ reading
@@ -769,7 +789,7 @@ impl Archive {
                             // follows them as it is.
                             let p = part as usize;
                             if dec.len() < p * 2 {
-                                return Err("The archive's compressed data is damaged.".into());
+                                return Err(tr("The archive's compressed data is damaged.").into());
                             }
                             let mid_len = total - part * 2;
                             let mut mid = read_vec(&self.file, pos.saturating_add(huff), mid_len)?;
@@ -962,7 +982,7 @@ mod tests {
                             }
                             println!("OK  {} [{}] {} files, {} images, sample {}/{} {:?} {:?}", p.display(), a.label, a.files.len(), imgs.len(), ok, imgs.len().min(6), t.elapsed(), fail);
                         }
-                        Err(e) => println!("ERR {} {e}", p.display()),
+                        Err(e) => println!("ERR {} {e:?}", p.display()),
                     }
                 }
             }

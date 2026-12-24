@@ -1,0 +1,106 @@
+{
+  "Added {n} days ago": [
+    "Added {n} day ago",
+    "Added {n} days ago"
+  ],
+  "Export cancelled. {n} images were saved to {folder}.": [
+    "Export cancelled. {n} image was saved to {folder}.",
+    "Export cancelled. {n} images were saved to {folder}."
+  ],
+  "Export {n} selected images to the CG set": [
+    "Export {n} selected image to the CG set",
+    "Export {n} selected images to the CG set"
+  ],
+  "Exported {n} images to {folder}.": [
+    "Exported {n} image to {folder}.",
+    "Exported {n} images to {folder}."
+  ],
+  "Filter {n} images": [
+    "Filter {n} image",
+    "Filter {n} images"
+  ],
+  "First 100 of {n} matches": [
+    "First 100 of {n} match",
+    "First 100 of {n} matches"
+  ],
+  "Last played {n} days ago": [
+    "Last played {n} day ago",
+    "Last played {n} days ago"
+  ],
+  "Modified {n} days ago": [
+    "Modified {n} day ago",
+    "Modified {n} days ago"
+  ],
+  "Only the {n} selected images": [
+    "Only the {n} selected image",
+    "Only the {n} selected images"
+  ],
+  "Played {n} days ago": [
+    "Played {n} day ago",
+    "Played {n} days ago"
+  ],
+  "Played {n} times": [
+    "Played {n} time",
+    "Played {n} times"
+  ],
+  "Search {n} games": [
+    "Search {n} game",
+    "Search {n} games"
+  ],
+  "{chosen} of {n} images selected": [
+    "{chosen} of {n} image selected",
+    "{chosen} of {n} images selected"
+  ],
+  "{n} archives couldn't be opened. {why}": [
+    "{n} archive couldn't be opened. {why}",
+    "{n} archives couldn't be opened. {why}"
+  ],
+  "{n} archives couldn't be opened: their keys aren't ones Kura knows.": [
+    "{n} archive couldn't be opened: its key isn't one Kura knows.",
+    "{n} archives couldn't be opened: their keys aren't ones Kura knows."
+  ],
+  "{n} archives couldn't be opened: they aren't WOLF archives Kura knows.": [
+    "{n} archive couldn't be opened: it isn't a WOLF archive Kura knows.",
+    "{n} archives couldn't be opened: they aren't WOLF archives Kura knows."
+  ],
+  "{n} archives use {encryption} encryption, which Kura can't open yet.": [
+    "{n} archive uses {encryption} encryption, which Kura can't open yet.",
+    "{n} archives use {encryption} encryption, which Kura can't open yet."
+  ],
+  "{n} days ago": [
+    "{n} day ago",
+    "{n} days ago"
+  ],
+  "{n} entries without a folder": [
+    "{n} entry without a folder",
+    "{n} entries without a folder"
+  ],
+  "{n} favorites": [
+    "{n} favorite",
+    "{n} favorites"
+  ],
+  "{n} games": [
+    "{n} game",
+    "{n} games"
+  ],
+  "{n} games matching “{search}”": [
+    "{n} game matching “{search}”",
+    "{n} games matching “{search}”"
+  ],
+  "{n} images couldn’t be read.": [
+    "{n} image couldn’t be read.",
+    "{n} images couldn’t be read."
+  ],
+  "{n} matches": [
+    "{n} match",
+    "{n} matches"
+  ],
+  "{n} plays": [
+    "{n} play",
+    "{n} plays"
+  ],
+  "{when}, {n} times": [
+    "{when}, {n} time",
+    "{when}, {n} times"
+  ]
+}

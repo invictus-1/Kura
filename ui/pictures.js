@@ -9,14 +9,14 @@
 // ---------------------------------------------------------------- images
 
 async function pickImages() {
-  const path = await T.dialog.open({ directory: true, title: 'Open a game folder (the one with Game.exe and a www, img or Data folder)' });
+  const path = await T.dialog.open({ directory: true, title: tr('Open a game folder (the one with Game.exe and a www, img or Data folder)') });
   if (path) openImages(path);
 }
 
 let opening = 0;
 async function openImages(path) {
   const turn = ++opening;
-  status('Reading images…');
+  status(tr('Reading images…'));
   let view;
   try { view = await invoke('open_images', { path, sizesFirst: S.set.isort === 'dims' }); } catch (e) { return turn === opening && status(String(e), 'bad'); }
   if (turn !== opening) return; // another game was opened meanwhile
@@ -28,8 +28,8 @@ async function openImages(path) {
   if (!view.entries.length) {
     // The set that was open is gone from memory too.
     if (S.mode === 'images') closeImages(); else invoke('close_images');
-    if (view.notes.length) return status(`No images could be opened. ${view.notes.join(' ')}`, 'bad');
-    return status('No images found in this folder. If the game is one big exe with no other files, it is packed and has to be unpacked first.', 'bad');
+    if (view.notes.length) return status(sentences(tr('No images could be opened.'), ...view.notes), 'bad');
+    return status(tr('No images found in this folder. If the game is one big exe with no other files, it is packed and has to be unpacked first.'), 'bad');
   }
   if (S.mode === 'shelf') S.shelfScroll = $('canvas').scrollTop;
   view.entries.forEach((e, i) => { e.i = i; });
@@ -43,7 +43,7 @@ async function openImages(path) {
   renderBar();
   renderImages();
   $('canvas').focus();
-  if (view.notes.length) status(view.notes.join(' '), 'bad');
+  if (view.notes.length) status(sentences(...view.notes), 'bad');
 }
 
 function closeImages() {
@@ -76,17 +76,17 @@ function imageList() {
 
 function renderImageBar() {
   const im = S.img;
-  const filter = el('input', { id: 'search', placeholder: `Filter ${plural(im.entries.length, 'image')}`, value: im.q, spellcheck: 'false',
+  const filter = el('input', { id: 'search', placeholder: tn('Filter {n} images', im.entries.length), title: tn('Filter {n} images', im.entries.length), value: im.q, spellcheck: 'false',
     oninput: (e) => { im.q = e.target.value; im.sel.clear(); im.cursor = -1; renderImages(); } });
   $('bar').replaceChildren(
-    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': 'Back to the shelf', title: 'Back to the shelf (Esc)', onclick: closeImages }, icon('back')),
+    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('Back to the shelf'), title: `${tr('Back to the shelf')} (Esc)`, onclick: closeImages }, icon('back')),
     el('div', { class: 'where' }, el('b', {}, im.title), el('span', {}, im.kind)),
     el('label', { class: 'kr-input' }, icon('search'), filter),
-    sortSelect([['name', 'Name'], ['size', 'File size'], ['dims', 'Dimensions'], ['folder', 'Folder'], ['modified', 'Modified']], S.set.isort, (v) => { S.set.isort = v; saveSettings(); renderImages(); $('canvas').focus(); }),
-    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': 'Reverse order', title: 'Reverse order', onclick: () => { S.set.idir = -S.set.idir; saveSettings(); renderImageBar(); renderImages(); } }, icon(S.set.idir > 0 ? 'up' : 'down')),
-    el('input', { class: 'kr-range', type: 'range', min: '96', max: '320', step: '4', value: S.set.thumb, 'aria-label': 'Thumbnail size', title: 'Thumbnail size',
+    sortSelect([['name', tr('Name')], ['size', tr('File size')], ['dims', tr('Dimensions')], ['folder', tr('Folder')], ['modified', tr('Date modified')]], S.set.isort, (v) => { S.set.isort = v; saveSettings(); renderImages(); $('canvas').focus(); }),
+    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('Reverse order'), title: tr('Reverse order'), onclick: () => { S.set.idir = -S.set.idir; saveSettings(); renderImageBar(); renderImages(); } }, icon(S.set.idir > 0 ? 'up' : 'down')),
+    el('input', { class: 'kr-range', type: 'range', min: '96', max: '320', step: '4', value: S.set.thumb, 'aria-label': tr('Thumbnail size'), title: tr('Thumbnail size'),
       oninput: (e) => { S.set.thumb = +e.target.value; saveSettings(); if (S.grid) { S.grid.o.min = S.set.thumb; S.grid.layout(); } } }),
-    el('button', { class: 'kr-btn kr-btn--export', title: 'Ctrl+E', onclick: exportDialog }, icon('download'), 'Export CG set'));
+    el('button', { class: 'kr-btn kr-btn--export', title: keys('Ctrl+E'), onclick: exportDialog }, icon('download'), tr('Export CG set')));
 }
 
 /** The small pictures that were asked for: those come at once when they are scrolled back to. */
@@ -117,7 +117,7 @@ function renderImages() {
   if (current) im.cursor = im.list.indexOf(current);
   if (S.grid) { S.grid.destroy(); S.grid = null; }
   if (!im.list.length) {
-    $('page').replaceChildren(el('div', { class: 'empty' }, el('p', {}, im.q ? `No images match “${im.q}”` : 'No images in this folder')));
+    $('page').replaceChildren(el('div', { class: 'empty' }, el('p', {}, im.q ? tr('No images match “{search}”', { search: im.q }) : tr('No images in this folder'))));
   } else {
     canvas.scrollTop = 0;
     S.grid = new VGrid(canvas, { min: S.set.thumb, gap: 8, pad: 16, stretch: true, height: (w) => w, render: thumbEl });
@@ -159,12 +159,12 @@ function clickThumb(ev, pos) {
 function thumbMenu(x, y, pos) {
   const im = S.img, n = im.sel.size;
   menu(x, y, [
-    { label: 'View', key: 'Enter', fn: () => lightbox(pos) },
-    { label: im.list[pos].o === '.png' ? 'Save as PNG' : 'Save a copy', fn: () => saveImage(im.list[pos]) },
-    { label: 'Copy', key: 'Ctrl+C', fn: () => copyImage(im.list[pos]) },
-    { label: 'Show the file in Explorer', fn: () => invoke('reveal_image', { set: im.id, index: im.list[pos].i }) },
+    { label: tr('View||verb, a picture'), key: 'Enter', fn: () => lightbox(pos) },
+    { label: im.list[pos].o === '.png' ? tr('Save as PNG') : tr('Save a copy'), fn: () => saveImage(im.list[pos]) },
+    { label: tr('Copy'), key: 'Ctrl+C', fn: () => copyImage(im.list[pos]) },
+    { label: tr('Show the file in Explorer'), fn: () => invoke('reveal_image', { set: im.id, index: im.list[pos].i }) },
     '-',
-    { label: n > 1 ? `Export ${fmt(n)} selected to the CG set` : 'Export CG set', icon: 'download', key: 'Ctrl+E', fn: exportDialog },
+    { label: n > 1 ? tn('Export {n} selected images to the CG set', n) : tr('Export CG set'), icon: 'download', key: 'Ctrl+E', fn: exportDialog },
   ]);
 }
 
@@ -173,9 +173,9 @@ async function saveImage(e) {
   const ext = e.o.slice(1);
   // Names in an archive can hold anything, and Windows looks up a path as soon as the box opens, also one on another PC.
   const name = e.n.replace(/[\\/:*?"<>|\x00-\x1f\x7f-\x9f]/g, '_');
-  const dest = await T.dialog.save({ title: 'Save decrypted image', defaultPath: `${name}${e.o}`, filters: [{ name: `${ext.toUpperCase()} image`, extensions: [ext] }] });
+  const dest = await T.dialog.save({ title: tr('Save decrypted image'), defaultPath: `${name}${e.o}`, filters: [{ name: tr('{type} image||kind of file, like PNG', { type: ext.toUpperCase() }), extensions: [ext] }] });
   if (!dest) return;
-  try { status(`Saved ${await invoke('save_image', { set, index: e.i, dest })}`, 'ok'); } catch (err) { status(String(err), 'bad'); }
+  try { status(tr('Saved {file}', { file: await invoke('save_image', { set, index: e.i, dest }) }), 'ok'); } catch (err) { status(String(err), 'bad'); }
 }
 
 async function copyImage(e) {
@@ -189,8 +189,8 @@ async function copyImage(e) {
       blob = await c.convertToBlob({ type: 'image/png' });
     }
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-    status(`Copied ${e.n}`, 'ok');
-  } catch (err) { status('Couldn’t copy this image. Save a copy instead.', 'bad'); }
+    status(tr('Copied {file}', { file: e.n }), 'ok');
+  } catch (err) { status(tr('Couldn’t copy this image. Save a copy instead.'), 'bad'); }
 }
 
 // ---------------------------------------------------------------- lightbox
@@ -205,10 +205,10 @@ function lightbox(pos) {
   const box = el('div', { class: 'lightbox', 'data-bg': S.set.bg || 'matte', tabindex: '0' }, img,
     el('div', { class: 'top', onmousedown: (e) => e.stopPropagation(), ondblclick: (e) => e.stopPropagation() },
       name, info, el('span', { class: 'grow' }),
-      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => saveImage(shown) }, 'Save a copy'),
-      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => copyImage(shown) }, 'Copy'),
-      el('button', { class: 'kr-btn kr-btn--sm', title: 'B', onclick: () => cycleBg() }, 'Background'),
-      el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost kr-btn--icon', 'aria-label': 'Close', title: 'Esc', onclick: close }, icon('x'))));
+      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => saveImage(shown) }, tr('Save a copy')),
+      el('button', { class: 'kr-btn kr-btn--sm', onclick: () => copyImage(shown) }, tr('Copy')),
+      el('button', { class: 'kr-btn kr-btn--sm', title: 'B', onclick: () => cycleBg() }, tr('Background')),
+      el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost kr-btn--icon', 'aria-label': tr('Close'), title: 'Esc', onclick: close }, icon('x'))));
   let z = 1, x = 0, y = 0, fit = true;
   const place = () => { img.style.transform = `translate(${x}px, ${y}px) scale(${z})`; };
   const fitNow = () => {
@@ -314,28 +314,28 @@ function exportDialog() {
     let indices = [];
     if (rSel.checked) indices = selected;
     else checks.forEach((c, i) => { if (c.checked) indices.push(...byFolder[i]); });
-    if (!indices.length) return status('Nothing chosen to export.', 'bad');
+    if (!indices.length) return status(tr('Nothing chosen to export.'), 'bad');
     S.set.skipSmall = skip.checked; S.set.openAfter = open.checked; saveSettings();
     closeLayer();
     S.exporting = { total: indices.length, dir: dest };
-    progress('Exporting CG set', 0, indices.length);
+    progress(tr('Exporting CG set'), 0, indices.length);
     try { await invoke('export_images', { set: im.id, indices, dir: dest, skipSmall: skip.checked, openAfter: open.checked }); }
     catch (e) { S.exporting = null; progress(null); status(String(e), 'bad'); }
   };
   dialog(
-    el('h2', {}, 'Export CG set'),
-    el('p', {}, `Save decrypted pictures from “${im.title}” into a CG set folder. The game’s own files are not changed.`),
-    el('label', {}, rSel, `Only the ${plural(selected.length, 'selected image')}`),
-    el('label', {}, rFolders, 'Everything in these folders:'),
+    el('h2', {}, tr('Export CG set')),
+    el('p', {}, tr('Save decrypted pictures from “{game}” into a CG set folder. The game’s own files are not changed.', { game: im.title })),
+    el('label', {}, rSel, tn('Only the {n} selected images', selected.length)),
+    el('label', {}, rFolders, tr('Everything in these folders:')),
     el('div', { class: 'folders' }, im.folders.map((f, i) => el('label', {}, checks[i], f, el('span', {}, fmt(byFolder[i].length))))),
-    el('div', { class: 'row left' }, el('button', { class: 'kr-btn kr-btn--sm', onclick: () => all(true) }, 'All'), el('button', { class: 'kr-btn kr-btn--sm', onclick: () => all(false) }, 'None')),
-    el('label', {}, skip, 'Skip small images (icons and interface parts under about 300×300)'),
-    el('label', {}, open, 'Open the folder when done'),
+    el('div', { class: 'row left' }, el('button', { class: 'kr-btn kr-btn--sm', onclick: () => all(true) }, tr('All||folders to export')), el('button', { class: 'kr-btn kr-btn--sm', onclick: () => all(false) }, tr('None||folders to export'))),
+    el('label', {}, skip, tr('Skip small images (icons and interface parts under about 300×300)')),
+    el('label', {}, open, tr('Open the folder when done')),
     el('div', { class: 'dest' }, destEl, el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => {
-      const p = await T.dialog.open({ directory: true, title: 'Where should this CG set be saved?' });
+      const p = await T.dialog.open({ directory: true, title: tr('Where should this CG set be saved?') });
       if (p) { dest = p; destEl.textContent = p; }
-    } }, 'Change')),
-    el('div', { class: 'row' }, el('button', { class: 'kr-btn', onclick: closeLayer }, 'Cancel'), el('button', { class: 'kr-btn kr-btn--export', onclick: go }, icon('download'), 'Export')));
+    } }, tr('Change'))),
+    el('div', { class: 'row' }, el('button', { class: 'kr-btn', onclick: closeLayer }, tr('Cancel')), el('button', { class: 'kr-btn kr-btn--export', onclick: go }, icon('download'), tr('Export'))));
 }
 
 // ---------------------------------------------------------------- news from the other half
@@ -353,13 +353,13 @@ window.__TAURI__.event.listen('image-sizes', (ev) => {
   }
   if (S.grid) S.grid.each((e, node) => { const d = node.querySelector('.dims'); if (d) d.textContent = dimsOf(e); });
 });
-window.__TAURI__.event.listen('export-progress', (ev) => { if (S.exporting) progress('Exporting CG set', ev.payload.done, ev.payload.total); });
+window.__TAURI__.event.listen('export-progress', (ev) => { if (S.exporting) progress(tr('Exporting CG set'), ev.payload.done, ev.payload.total); });
 window.__TAURI__.event.listen('export-done', (ev) => {
   S.exporting = null;
   progress(null);
   const p = ev.payload;
-  if (p.error) return status(`Export failed: ${p.error}`, 'bad');
-  const bad = p.failed ? `. ${plural(p.failed, 'image')} couldn’t be read` : '';
-  status(`${p.cancelled ? 'Export cancelled after' : 'Exported'} ${plural(p.written, 'image')} to ${p.dir}${bad}`, p.failed ? 'bad' : p.cancelled ? '' : 'ok',
-    { label: 'Open folder', fn: () => invoke('open_path', { path: p.dir, select: false }) });
+  if (p.error) return status(tr('Export failed: {why}', { why: p.error }), 'bad');
+  const done = p.cancelled ? tn('Export cancelled. {n} images were saved to {folder}.', p.written, { folder: p.dir }) : tn('Exported {n} images to {folder}.', p.written, { folder: p.dir });
+  status(sentences(done, p.failed && tn('{n} images couldn’t be read.', p.failed)), p.failed ? 'bad' : p.cancelled ? '' : 'ok',
+    { label: tr('Open folder'), fn: () => invoke('open_path', { path: p.dir, select: false }) });
 });

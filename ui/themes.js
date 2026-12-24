@@ -224,22 +224,22 @@ ${[944, 980, 1016].map((x) => pixels(['.AAA.', 'AcccA', 'AcAcA', 'AcAcA', 'AcccA
 
   /** In the order the picker shows them. */
   window.THEMES = [
-    ['night', 'Storehouse', '蔵', 'White walls under the moon'],
-    ['matsuri', 'Festival', '祭', 'Lanterns, stalls and fireworks'],
-    ['showa', 'Candy Shop', '夕焼', 'Home before the sun is down'],
-    ['meikyu', 'Dungeon', '迷宮', 'Torchlight, a chest, a slime'],
-    ['arcade', 'Arcade', '遊技', 'Insert coin'],
-    ['quest', 'Quest', '冒険', 'The castle is that way'],
-    ['ai', 'Indigo', '藍', 'A boat on dyed waves'],
-    ['fuji', 'Wisteria', '藤', 'Flowers over a red bridge'],
-    ['matcha', 'Tea Hills', '茶', 'Fireflies over the fields'],
-    ['sumi', 'Ink', '墨', 'Black, and one brush stroke'],
-    ['shikkui', 'White Walls', '漆喰', 'Plaster and camellias'],
-    ['sakura', 'Blossom', '桜', 'Spring by the shrine gate'],
-    ['washi', 'Autumn', '紅葉', 'Maple at a round window'],
-    ['sora', 'Summer Sky', '夏空', 'Wind chimes by the sea'],
-    ['pocket', 'Pocket', '携帯', 'Four shades of green'],
-  ].map(([id, name, kanji, note]) => ({ id, name, kanji, note, air: AIR[id], svg: () => `<svg viewBox="0 0 1200 360" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SCENES[id]()}</svg>` }));
+    ['night', word('Storehouse'), '蔵', word('White walls under the moon')],
+    ['matsuri', word('Festival'), '祭', word('Lanterns, stalls and fireworks')],
+    ['showa', word('Candy Shop'), '夕焼', word('Home before the sun is down')],
+    ['meikyu', word('Dungeon||a theme'), '迷宮', word('Torchlight, a chest, a slime')],
+    ['arcade', word('Arcade||a theme like a games arcade'), '遊技', word('Insert coin')],
+    ['quest', word('Quest||a theme like an old role-playing game'), '冒険', word('The castle is that way')],
+    ['ai', word('Indigo'), '藍', word('A boat on dyed waves')],
+    ['fuji', word('Wisteria'), '藤', word('Flowers over a red bridge')],
+    ['matcha', word('Tea Hills'), '茶', word('Fireflies over the fields')],
+    ['sumi', word('Ink||a theme, black like Japanese ink'), '墨', word('Black, and one brush stroke')],
+    ['shikkui', word('White Walls'), '漆喰', word('Plaster and camellias')],
+    ['sakura', word('Blossom||a theme with cherry blossoms'), '桜', word('Spring by the shrine gate')],
+    ['washi', word('Autumn'), '紅葉', word('Maple at a round window')],
+    ['sora', word('Summer Sky'), '夏空', word('Wind chimes by the sea')],
+    ['pocket', word('Pocket||a theme like an old handheld console'), '携帯', word('Four shades of green')],
+  ].map(([id, name, kanji, note]) => ({ id, get name() { return tr(name); }, kanji, get note() { return tr(note); }, air: AIR[id], svg: () => `<svg viewBox="0 0 1200 360" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">${SCENES[id]()}</svg>` }));
 
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   /** Lets a theme's petals, sparks or leaves drift over an element while it is on screen. Returns a function that stops it. */

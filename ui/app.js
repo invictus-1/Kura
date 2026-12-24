@@ -78,26 +78,31 @@ function el(tag, props, ...kids) {
   return e;
 }
 
-const fmt = (n) => Number(n).toLocaleString('en-US');
-const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many || one + 's'}`;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const baseName = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
 
 function bytes(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
+  if (n < 1024) return tr('{n} B||bytes', { n });
+  if (n < 1048576) return tr('{n} KB', { n: Math.round(n / 1024) });
+  return tr('{n} MB', { n: fmt(n / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
-function when(ms) {
-  if (!ms) return 'Never';
-  const day = 86400000;
-  const d = new Date(ms);
-  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / day);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days < 30) return `${days} days ago`;
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+/** A day by itself, or in a whole sentence: today, yesterday, some days ago, a date. */
+const DAYS = {
+  day: [() => tr('Today'), () => tr('Yesterday'), (n) => tn('{n} days ago', n), (date) => date],
+  last: [() => tr('Last played today'), () => tr('Last played yesterday'), (n) => tn('Last played {n} days ago', n), (date) => tr('Last played {date}', { date })],
+  played: [() => tr('Played today'), () => tr('Played yesterday'), (n) => tn('Played {n} days ago', n), (date) => tr('Played {date}', { date })],
+  added: [() => tr('Added today'), () => tr('Added yesterday'), (n) => tn('Added {n} days ago', n), (date) => tr('Added {date}', { date })],
+  modified: [() => tr('Modified today'), () => tr('Modified yesterday'), (n) => tn('Modified {n} days ago', n), (date) => tr('Modified {date}', { date })],
+};
+function when(ms, how = 'day') {
+  if (!ms) return tr('Never');
+  const [today, yesterday, ago, on] = DAYS[how];
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86400000);
+  if (days <= 0) return today();
+  if (days === 1) return yesterday();
+  if (days < 30) return ago(days);
+  return on(new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }));
 }
 
 // ---------------------------------------------------------------- virtual grid
@@ -219,7 +224,7 @@ async function beforeClose(event) {
   let answered = 0;
   try {
     if (S.exporting) {
-      if (!await T.dialog.confirm('Kura is still exporting pictures. Close and stop?', { title: 'Kura', kind: 'warning' })) return;
+      if (!await T.dialog.confirm(tr('Kura is still exporting pictures. Close and stop?'), { title: 'Kura', kind: 'warning' })) return;
       answered = Date.now();
       if (S.exporting) await invoke('cancel_export');
       // The picture being written is finished first.
@@ -230,7 +235,7 @@ async function beforeClose(event) {
     } catch {
       // The second click of a double click on the first question must not answer this one.
       await new Promise((done) => setTimeout(done, answered + 700 - Date.now()));
-      if (!await T.dialog.confirm('Some changes could not be saved. Close Kura and lose those changes?', { title: 'Kura', kind: 'warning' })) return;
+      if (!await T.dialog.confirm(tr('Some changes could not be saved. Close Kura and lose those changes?'), { title: 'Kura', kind: 'warning' })) return;
     }
     await win.destroy();
   } finally {
@@ -261,7 +266,7 @@ let flashTimer = 0, said = []; // the message showing now, for 8 seconds
 function baseStatus() {
   if (S.mode === 'images' && S.img) {
     const n = S.img.sel.size;
-    return n > 1 ? `${fmt(n)} of ${plural(S.img.list.length, 'image')} selected` : '';
+    return n > 1 ? tn('{chosen} of {n} images selected', S.img.list.length, { chosen: n }) : '';
   }
   return '';
 }
@@ -275,7 +280,7 @@ function status(text, kind, action) {
 function drawStatus() {
   const [text, kind, action] = said, left = $('status-left');
   left.className = S.unsaved ? 'bad' : kind || '';
-  left.replaceChildren([S.unsaved && `Couldn’t save the shelf: ${S.unsaved}`, text || baseStatus()].filter(Boolean).join(' · '));
+  left.replaceChildren([S.unsaved && tr('Couldn’t save the shelf: {why}', { why: S.unsaved }), text || baseStatus()].filter(Boolean).join(' · '));
   if (action) left.append(el('button', { class: 'linkish', onclick: action.fn }, action.label));
   statusBox();
 }
@@ -289,7 +294,7 @@ function progress(label, done, total, beni) {
     el('span', {}, label),
     el('div', { class: 'kr-progress__track' }, el('div', { class: 'kr-progress__fill', style: `width:${total ? (done / total) * 100 : 0}%` })),
     el('span', { class: 'kr-progress__count' }, `${fmt(done)} / ${fmt(total)}`),
-    !beni && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => invoke('cancel_export') }, 'Cancel')));
+    !beni && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => invoke('cancel_export') }, tr('Cancel'))));
   statusBox();
 }
 
@@ -313,7 +318,7 @@ function menu(x, y, items) {
     if (!it) continue;
     if (it === '-') { m.append(el('hr')); continue; }
     m.append(el('button', { class: it.danger ? 'danger' : '', role: 'menuitem', onclick: () => { closeLayer(); it.fn(); } },
-      it.icon ? icon(it.icon) : el('span', { class: 'kr-icon' }), it.label, it.key && el('kbd', {}, it.key)));
+      it.icon ? icon(it.icon) : el('span', { class: 'kr-icon' }), it.label, it.key && el('kbd', {}, keys(it.key))));
   }
   const back = el('div', { style: 'position:absolute;inset:0', onmousedown: (e) => { if (e.target === back) closeLayer(); }, oncontextmenu: (e) => { e.preventDefault(); closeLayer(); } }, m);
   showLayer(back);
@@ -350,11 +355,11 @@ function armButton(label, armed, fn, cls) {
 
 /** The places in the rail that aren't libraries. */
 const PLACES = {
-  home: { name: 'Home', icon: 'home', has: () => true },
-  all: { name: 'All games', icon: 'library', has: () => true },
-  recent: { name: 'Recently played', icon: 'clock', has: (g) => g.last_played > 0 },
-  fav: { name: 'Favorites', icon: 'star', has: (g) => g.favorite },
-  fresh: { name: 'Not played yet', icon: 'box', has: (g) => !g.plays && !g.last_played && !g.finished },
+  home: { get name() { return tr('Home'); }, icon: 'home', has: () => true },
+  all: { get name() { return tr('All games'); }, icon: 'library', has: () => true },
+  recent: { get name() { return tr('Recently played'); }, icon: 'clock', has: (g) => g.last_played > 0 },
+  fav: { get name() { return tr('Favorites'); }, icon: 'star', has: (g) => g.favorite },
+  fresh: { get name() { return tr('Not played yet'); }, icon: 'box', has: (g) => !g.plays && !g.last_played && !g.finished },
 };
 const atHome = () => S.set.lib === 'home' && !S.q.trim();
 
@@ -377,20 +382,20 @@ const libName = (g) => (S.libs.find((l) => l.path === g.lib) || {}).name || base
 
 /** The shelf's orders, like Explorer's columns. */
 const SHELF_SORTS = {
-  name: { asc: true, label: 'Name', cmp: (a, b) => collator.compare(a.name, b.name) },
-  added: { label: 'Date added', cmp: (a, b) => b.added - a.added },
-  modified: { label: 'Date modified', cmp: (a, b) => b.modified - a.modified },
-  played: { label: 'Last played', cmp: (a, b) => b.last_played - a.last_played },
-  plays: { label: 'Play count', cmp: (a, b) => b.plays - a.plays },
-  engine: { asc: true, label: 'Engine', cmp: (a, b) => (!a.engine - !b.engine) || collator.compare(a.engine, b.engine) },
-  library: { asc: true, label: 'Library', cmp: (a, b) => collator.compare(libName(a), libName(b)) },
-  favorite: { label: 'Favorites first', cmp: (a, b) => b.favorite - a.favorite },
-  finished: { label: 'Unfinished first', cmp: (a, b) => a.finished - b.finished },
+  name: { asc: true, get label() { return tr('Name'); }, cmp: (a, b) => collator.compare(a.name, b.name) },
+  added: { get label() { return tr('Date added'); }, cmp: (a, b) => b.added - a.added },
+  modified: { get label() { return tr('Date modified'); }, cmp: (a, b) => b.modified - a.modified },
+  played: { get label() { return tr('Last played'); }, cmp: (a, b) => b.last_played - a.last_played },
+  plays: { get label() { return tr('Play count'); }, cmp: (a, b) => b.plays - a.plays },
+  engine: { asc: true, get label() { return tr('Engine||what a game is made with'); }, cmp: (a, b) => (!a.engine - !b.engine) || collator.compare(a.engine, b.engine) },
+  library: { asc: true, get label() { return tr('Library'); }, cmp: (a, b) => collator.compare(libName(a), libName(b)) },
+  favorite: { get label() { return tr('Favorites first'); }, cmp: (a, b) => b.favorite - a.favorite },
+  finished: { get label() { return tr('Unfinished first'); }, cmp: (a, b) => a.finished - b.finished },
 };
 
 function libTitle() {
-  if (S.set.lib === 'home' && S.q.trim()) return 'All games';
-  return PLACES[S.set.lib]?.name || (S.libs.find((x) => x.path === S.set.lib) || {}).name || 'Library';
+  if (S.set.lib === 'home' && S.q.trim()) return tr('All games');
+  return PLACES[S.set.lib]?.name || (S.libs.find((x) => x.path === S.set.lib) || {}).name || tr('Library');
 }
 
 // ---------------------------------------------------------------- shelf: pieces
@@ -432,12 +437,12 @@ function engineBadge(g) {
 
 function factFor(g) {
   const s = S.set.lib === 'recent' ? 'played' : S.set.sort;
-  if (s === 'played') return g.last_played ? `Played ${when(g.last_played).toLowerCase()}` : 'Never played';
-  if (s === 'added') return `Added ${when(g.added).toLowerCase()}`;
-  if (s === 'modified') return g.modified ? `Modified ${when(g.modified).toLowerCase()}` : 'Not modified';
-  if (s === 'engine') return g.engine || 'Unknown engine';
+  if (s === 'played') return g.last_played ? when(g.last_played, 'played') : tr('Never played');
+  if (s === 'added') return when(g.added, 'added');
+  if (s === 'modified') return g.modified ? when(g.modified, 'modified') : tr('Not modified');
+  if (s === 'engine') return g.engine || tr('Unknown engine');
   if (s === 'library') return libName(g);
-  return g.plays ? `Played ${plural(g.plays, 'time')}` : 'Never played';
+  return g.plays ? tn('Played {n} times', g.plays) : tr('Never played');
 }
 
 function gameHandlers(g) {
@@ -455,12 +460,12 @@ $('main').addEventListener('click', (e) => {
   else if (e.detail === 2 && clicked) { e.stopPropagation(); play(clicked); }
 }, true);
 
-const mark = (g) => [g.favorite && el('span', { class: 'kin', title: 'Favorite' }, icon('star', 'star')), g.finished && el('span', { class: 'kin', title: 'Finished' }, icon('check'))];
+const mark = (g) => [g.favorite && el('span', { class: 'kin', title: tr('Favorite') }, icon('star', 'star')), g.finished && el('span', { class: 'kin', title: tr('Finished') }, icon('check'))];
 
 /** A box on a shelf: w wide, its board h further down. */
 function cardEl(g, w, h) {
   const stand = standEl(g, w, h - 14);
-  stand.append(el('button', { class: 'kr-btn kr-btn--sm kr-btn--play kr-card__play', tabindex: '-1', onclick: (e) => { e.stopPropagation(); play(g.path); }, ondblclick: (e) => e.stopPropagation() }, icon('play'), 'Play'));
+  stand.append(el('button', { class: 'kr-btn kr-btn--sm kr-btn--play kr-card__play', tabindex: '-1', onclick: (e) => { e.stopPropagation(); play(g.path); }, ondblclick: (e) => e.stopPropagation() }, icon('play'), tr('Play')));
   const card = el('div', { class: 'kr-card', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, ...gameHandlers(g) },
     stand, el('div', { class: 'tag' }, el('div', { class: 'kr-card__title' }, g.name), el('div', { class: 'kr-card__meta' }, mark(g), el('span', {}, factFor(g)))));
   card.style.setProperty('--bh', h);
@@ -510,9 +515,9 @@ function peek(g, at) {
 /** The date the list shows: the one the shelf is sorted by, else when it was last played. */
 function rowDate(g) {
   const s = S.set.lib === 'recent' ? 'played' : S.set.sort;
-  if (s === 'added') return ['Date added', g.added];
-  if (s === 'modified') return ['Date modified', g.modified];
-  return ['Last played', g.last_played];
+  if (s === 'added') return [tr('Date added'), g.added];
+  if (s === 'modified') return [tr('Date modified'), g.modified];
+  return [tr('Last played'), g.last_played];
 }
 
 function rowEl(g) {
@@ -520,9 +525,9 @@ function rowEl(g) {
     standEl(g, 66, 48),
     el('div', { class: 'kr-row__title' }, g.name),
     el('div', { class: 'kr-row__cell', style: 'width:132px' }, engineBadge(g)),
-    el('div', { class: 'kr-row__cell' }, g.favorite && el('span', { class: 'kr-badge kr-badge--kin' }, icon('star'), 'Favorite')),
+    el('div', { class: 'kr-row__cell' }, g.favorite && el('span', { class: 'kr-badge kr-badge--kin' }, icon('star'), tr('Favorite'))),
     el('div', { class: 'kr-row__cell', title: rowDate(g)[0] }, when(rowDate(g)[1])),
-    el('div', { class: 'kr-row__cell kr-row__cell--data' }, plural(g.plays, 'play')));
+    el('div', { class: 'kr-row__cell kr-row__cell--data' }, tn('{n} plays', g.plays)));
 }
 
 // ---------------------------------------------------------------- shelf: render
@@ -538,9 +543,9 @@ function renderRail() {
       onclick: () => { im.folder = f; im.sel.clear(); im.cursor = -1; renderRail(); renderImages(); } },
       icon(ic), el('span', { class: 'kr-rail__name' }, name), el('span', { class: 'kr-rail__count' }, fmt(count)));
     rail.replaceChildren(
-      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, 'Back to the shelf'), el('span', { class: 'kr-rail__count' }, 'Esc')),
-      row(null, 'image', 'All images', im.entries.length),
-      el('div', { class: 'kr-rail__head' }, 'Folders'),
+      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, tr('Back to the shelf')), el('span', { class: 'kr-rail__count' }, 'Esc')),
+      row(null, 'image', tr('All images'), im.entries.length),
+      el('div', { class: 'kr-rail__head' }, tr('Folders')),
       ...im.folders.map((f, i) => row(i, 'folder', f, counts[i])));
     return;
   }
@@ -549,16 +554,16 @@ function renderRail() {
     onclick: () => go(key),
     oncontextmenu: lib && ((e) => { e.preventDefault(); libMenu(e.clientX, e.clientY, lib); }) },
     icon(ic), el('span', { class: 'kr-rail__name' }, name),
-    lib && lib.missing ? el('span', { class: 'kr-rail__alert', title: 'This folder is missing' }, icon('alert')) : count != null && el('span', { class: 'kr-rail__count' }, fmt(count)));
+    lib && lib.missing ? el('span', { class: 'kr-rail__alert', title: tr('This folder is missing') }, icon('alert')) : count != null && el('span', { class: 'kr-rail__count' }, fmt(count)));
   const n = (f) => S.games.filter(f).length;
   rail.replaceChildren(
     ...Object.entries(PLACES).map(([k, p]) => row(k, p.icon, p.name, k === 'home' ? null : n(p.has))),
-    el('div', { class: 'kr-rail__head' }, 'Libraries'),
+    el('div', { class: 'kr-rail__head' }, tr('Libraries')),
     ...S.libs.map((l) => row(l.path, 'folder', l.name, n((g) => g.lib === l.path), l)),
     el('div', { class: 'rail-foot' },
-      el('button', { class: 'kr-rail__row', onclick: addLibrary }, icon('plus'), el('span', { class: 'kr-rail__name' }, 'Add library')),
-      S.set.pics && el('button', { class: 'kr-rail__row', onclick: pickImages }, icon('image'), el('span', { class: 'kr-rail__name' }, 'Open images'), el('span', { class: 'kr-rail__count' }, 'Ctrl+O')),
-      el('button', { class: 'kr-rail__row', onclick: settingsDialog }, icon('palette'), el('span', { class: 'kr-rail__name' }, 'Settings'), el('span', { class: 'chip' }, themeOf(S.set.theme).kanji))));
+      el('button', { class: 'kr-rail__row', onclick: addLibrary }, icon('plus'), el('span', { class: 'kr-rail__name' }, tr('Add library'))),
+      S.set.pics && el('button', { class: 'kr-rail__row', onclick: pickImages }, icon('image'), el('span', { class: 'kr-rail__name' }, tr('Open images')), el('span', { class: 'kr-rail__count kr-rail__key' }, keys('Ctrl+O'))),
+      el('button', { class: 'kr-rail__row', onclick: settingsDialog }, icon('palette'), el('span', { class: 'kr-rail__name' }, tr('Settings')), el('span', { class: 'chip', lang: 'ja' }, themeOf(S.set.theme).kanji))));
 }
 
 /** Opens a place or a library. */
@@ -570,11 +575,11 @@ function go(lib) {
 }
 
 function sortSelect(options, value, onchange) {
-  return el('select', { class: 'kr-select', 'aria-label': 'Sort', onchange: (e) => onchange(e.target.value) },
+  return el('select', { class: 'kr-select', 'aria-label': tr('Sort'), onchange: (e) => onchange(e.target.value) },
     options.map(([v, label]) => el('option', { value: v, selected: v === value }, label)));
 }
 
-const VIEWS = [['grid', 'grid', 'Boxes'], ['spines', 'spines', 'Spines'], ['list', 'list', 'List']];
+const VIEWS = [['grid', 'grid', () => tr('Boxes||games shown as boxes')], ['spines', 'spines', () => tr('Spines||games shown by their spines')], ['list', 'list', () => tr('List||games shown as a list')]];
 function setView(v) {
   if (atHome()) S.set.lib = 'all';
   S.set.view = v;
@@ -589,9 +594,10 @@ function renderBar() {
   const home = atHome(), sorted = !home && S.set.lib !== 'recent';
   // The box stays where it is for good: taking it out of the page would break off Japanese typing.
   finder ||= el('label', { class: 'kr-input' }, icon('search'), el('input', { id: 'search', spellcheck: 'false',
-    oninput: (e) => { const was = atHome(); S.q = e.target.value; if (was !== atHome()) renderBar(); drawShelf(); } }), el('span', { class: 'kr-kbd' }, 'Ctrl+F'));
+    oninput: (e) => { const was = atHome(); S.q = e.target.value; if (was !== atHome()) renderBar(); drawShelf(); } }), el('span', { class: 'kr-kbd' }));
+  finder.querySelector('.kr-kbd').textContent = keys('Ctrl+F');
   const search = finder.querySelector('input');
-  search.placeholder = `Search ${plural(S.games.length, 'game')}`;
+  search.placeholder = search.title = tn('Search {n} games', S.games.length);
   if (search.value !== S.q) search.value = S.q;
   const seg = (v, ic, label) => el('button', { 'aria-pressed': S.set.view === v ? 'true' : 'false', title: label, 'aria-label': label, onclick: () => setView(v) }, icon(ic));
   if (finder.parentNode === bar) while (bar.lastChild !== finder) bar.lastChild.remove(); else bar.replaceChildren(finder);
@@ -599,25 +605,25 @@ function renderBar() {
     el('span', { class: 'grow' }),
     sorted && sortSelect(Object.entries(SHELF_SORTS).map(([v, o]) => [v, o.label]), S.set.sort,
       (v) => { S.set.sort = v; S.set.sdir = 1; saveSettings(); renderBar(); drawShelf(); }),
-    sorted && el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': 'Reverse order', title: 'Reverse order',
+    sorted && el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('Reverse order'), title: tr('Reverse order'),
       onclick: () => { S.set.sdir = -(S.set.sdir || 1); saveSettings(); renderBar(); drawShelf(); } }, icon(!!(SHELF_SORTS[S.set.sort] || SHELF_SORTS.name).asc === (S.set.sdir || 1) > 0 ? 'up' : 'down')),
-    !home && S.set.view === 'grid' && el('input', { class: 'kr-range', type: 'range', min: '140', max: '340', step: '10', value: S.set.size, 'aria-label': 'Box size', title: 'Box size',
+    !home && S.set.view === 'grid' && el('input', { class: 'kr-range', type: 'range', min: '140', max: '340', step: '10', value: S.set.size, 'aria-label': tr('Box size'), title: tr('Box size'),
       oninput: (e) => { S.set.size = +e.target.value; saveSettings(); if (S.grid) { S.grid.o.min = S.set.size; S.grid.layout(); } } }),
-    !home && el('div', { class: 'kr-seg', role: 'group', 'aria-label': 'View' }, VIEWS.map(([v, ic, label], i) => seg(v, ic, `${label} (Ctrl+${i + 1})`))),
-    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': 'More', title: 'More', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); appMenu(r.right - 220, r.bottom + 4); } }, icon('more')),
+    !home && el('div', { class: 'kr-seg', role: 'group', 'aria-label': tr('View||how the shelf is shown') }, VIEWS.map(([v, ic, label], i) => seg(v, ic, `${label()} (${keys(`Ctrl+${i + 1}`)})`))),
+    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('More'), title: tr('More'), onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); appMenu(r.right - 220, r.bottom + 4); } }, icon('more')),
   ].filter(Boolean));
 }
 
 /** No libraries yet: what Kura is, and a look to choose. */
 function welcome() {
   $('head').replaceChildren(
-    el('div', { class: 'hero__text hello' }, el('h1', {}, 'Welcome to Kura'),
-      el('p', {}, 'Choose the folder your games are in, with each game in a folder of its own. Kura puts them on the shelf with their covers.'),
+    el('div', { class: 'hero__text hello' }, el('h1', {}, tr('Welcome to Kura')),
+      el('p', {}, tr('Choose the folder your games are in, with each game in a folder of its own. Kura puts them on the shelf with their covers.')),
       el('div', { class: 'acts' },
-        el('button', { class: 'kr-btn kr-btn--play', onclick: addLibrary }, icon('plus'), 'Add library'),
-        S.set.pics && el('button', { class: 'kr-btn', onclick: pickImages }, icon('image'), 'Open a game’s images'))),
+        el('button', { class: 'kr-btn kr-btn--play', onclick: addLibrary }, icon('plus'), tr('Add library')),
+        S.set.pics && el('button', { class: 'kr-btn', onclick: pickImages }, icon('image'), tr('Open a game’s images')))),
     el('div', { class: 'plank' }));
-  $('page').replaceChildren(el('section', { class: 'strip' }, el('h2', {}, 'Choose a look'), themeGrid()));
+  $('page').replaceChildren(el('section', { class: 'strip' }, el('h2', {}, tr('Choose a look')), themeGrid()));
 }
 
 let wind = () => {};
@@ -642,15 +648,15 @@ function heroGame() {
 function drawHero() {
   const g = heroGame(), head = $('head');
   const H = Math.round($('band').clientHeight * 0.64);
-  const kicker = S.pick === g.path ? 'The shelf picked this one' : g.last_played ? `Last played ${when(g.last_played).toLowerCase()}` : 'New on the shelf';
-  const about = [libName(g), g.engine, g.plays && `Played ${plural(g.plays, 'time')}`, g.finished && 'Finished'].filter(Boolean).join('  ·  ');
+  const kicker = S.pick === g.path ? tr('The shelf picked this one') : g.last_played ? when(g.last_played, 'last') : tr('New on the shelf');
+  const about = [libName(g), g.engine, g.plays && tn('Played {n} times', g.plays), g.finished && tr('Finished')].filter(Boolean).join('  ·  ');
   const tile = el('div', { class: 'hero__box', ondblclick: () => play(g.path), onclick: () => select(g.path), oncontextmenu: gameHandlers(g).oncontextmenu }, standEl(g, Math.round(H * 1.28), H));
   head.replaceChildren(tile,
     el('div', { class: 'hero__text' }, el('div', { class: 'kicker' }, kicker), el('h1', { class: g.name.length > 46 ? 'long' : null, title: g.name, onclick: () => select(g.path) }, g.name), el('p', {}, about),
       el('div', { class: 'acts' },
-        el('button', { class: 'kr-btn kr-btn--play', onclick: () => play(g.path) }, icon('play'), 'Play'),
-        canDecrypt(g) && el('button', { class: 'kr-btn', onclick: () => openImages(g.path) }, icon('image'), 'Pictures'),
-        S.games.length > 1 && el('button', { class: 'kr-btn', title: 'Let the shelf pick a game you haven’t finished', onclick: draw }, icon('dice'), 'Pick for me'))),
+        el('button', { class: 'kr-btn kr-btn--play', onclick: () => play(g.path) }, icon('play'), tr('Play')),
+        canDecrypt(g) && el('button', { class: 'kr-btn', onclick: () => openImages(g.path) }, icon('image'), tr('Pictures')),
+        S.games.length > 1 && el('button', { class: 'kr-btn', title: tr('Let the shelf pick a game you haven’t finished'), onclick: draw }, icon('dice'), tr('Pick for me')))),
     el('div', { class: 'plank' }));
 }
 
@@ -676,24 +682,24 @@ function drawHome() {
     const row = el('div', { class: 'strip__row planks' }, list.slice(0, 16).map((g) => { const c = cardEl(g, W, H); c.style.width = `${W}px`; return c; }));
     row.style.setProperty('--bh', H);
     row.style.setProperty('--row', '100%');
-    return el('section', { class: 'strip' }, el('h2', {}, title, more && el('button', { onclick: () => go(more) }, `All ${fmt(list.length)}`)), row);
+    return el('section', { class: 'strip' }, el('h2', {}, title, more && el('button', { onclick: () => go(more) }, tr('All {n}||shows all games of this kind', { n: list.length }))), row);
   };
   const by = (key, has) => S.games.filter(has || (() => true)).sort((a, b) => b[key] - a[key]);
   const fan = (l) => {
     const list = S.games.filter((g) => g.lib === l.path), top = [...list].filter((g) => g.cover).sort((a, b) => b.favorite - a.favorite || b.last_played - a.last_played).slice(0, 3);
     const tile = el('button', { class: 'lib', title: l.path, onclick: () => go(l.path), oncontextmenu: (e) => { e.preventDefault(); libMenu(e.clientX, e.clientY, l); } },
       top.length > 0 && el('div', { class: 'lib__fan' }, top.map((g) => el('img', { src: coverUrl(g), alt: '', draggable: 'false' }))),
-      el('div', {}, el('b', {}, l.name), el('span', {}, l.missing ? 'This folder is missing' : plural(list.length, 'game'))));
+      el('div', {}, el('b', {}, l.name), el('span', {}, l.missing ? tr('This folder is missing') : tn('{n} games', list.length))));
     tile.querySelectorAll('img').forEach((img, i) => img.style.setProperty('--i', top.length === 1 ? 1 : i));
     return tile;
   };
   const hero = heroGame(), keep = [...$('page').querySelectorAll('.strip__row')].map((x) => x.scrollLeft);
   $('page').replaceChildren(
-    ...[strip('Keep playing', by('last_played', (g) => g.last_played > 0 && !g.finished && g !== hero).slice(0, 16)),
-      strip('New on the shelf', by('added').slice(0, 16)),
-      strip('Favorites', by('last_played', PLACES.fav.has), 'fav'),
-      strip('Not played yet', by('added', PLACES.fresh.has), 'fresh'),
-      el('section', { class: 'strip' }, el('h2', {}, 'Libraries'), el('div', { class: 'libs' }, S.libs.map(fan)))].filter(Boolean));
+    ...[strip(tr('Keep playing'), by('last_played', (g) => g.last_played > 0 && !g.finished && g !== hero).slice(0, 16)),
+      strip(tr('New on the shelf'), by('added').slice(0, 16)),
+      strip(tr('Favorites'), by('last_played', PLACES.fav.has), 'fav'),
+      strip(tr('Not played yet'), by('added', PLACES.fresh.has), 'fresh'),
+      el('section', { class: 'strip' }, el('h2', {}, tr('Libraries')), el('div', { class: 'libs' }, S.libs.map(fan)))].filter(Boolean));
   $('page').querySelectorAll('.strip__row').forEach((x, i) => { x.scrollLeft = keep[i] || 0; });
 }
 
@@ -708,10 +714,10 @@ function drawShelf() {
   band.classList.toggle('hero', home || !S.libs.length);
   if (!S.libs.length) return welcome();
   if (home) { drawHero(); return drawHome(); }
-  const said = [libTitle(), `${plural(games.length, 'game')}${S.q.trim() ? ` matching “${S.q.trim()}”` : ''}`];
+  const said = [libTitle(), S.q.trim() ? tn('{n} games matching “{search}”', games.length, { search: S.q.trim() }) : tn('{n} games', games.length)];
   $('head').replaceChildren(el('div', { class: 'page-title' }, el('h1', { title: said[0] }, said[0]), el('p', {}, said[1])));
   if (!games.length) {
-    const msg = S.q ? `No games match “${S.q}”` : S.set.lib === 'fav' ? 'No favorites yet. Right-click a game to add one.' : S.set.lib === 'recent' ? 'Nothing played yet' : S.set.lib === 'fresh' ? 'You’ve played everything' : S.scanning ? 'Looking through this library' : 'No games in this library';
+    const msg = S.q ? tr('No games match “{search}”', { search: S.q }) : S.set.lib === 'fav' ? tr('No favorites yet. Right-click a game to add one.') : S.set.lib === 'recent' ? tr('Nothing played yet') : S.set.lib === 'fresh' ? tr('You’ve played everything') : S.scanning ? tr('Looking through this library') : tr('No games in this library');
     return page.replaceChildren(el('div', { class: 'empty' }, el('p', {}, msg)));
   }
   S.grid = S.set.view === 'list' ? new VGrid(canvas, { cols: 1, gap: 2, pad: 16, height: () => 60, render: rowEl })
@@ -745,36 +751,36 @@ function renderDetail() {
   d.hidden = !g;
   if (!g) return;
   const stepper = el('span', { class: 'stepper' },
-    el('button', { class: 'kr-btn', 'aria-label': 'One fewer play', onclick: () => patch(g.path, { plays: Math.max(0, g.plays - 1) }) }, '−'),
+    el('button', { class: 'kr-btn', 'aria-label': tr('One fewer play'), onclick: () => patch(g.path, { plays: Math.max(0, g.plays - 1) }) }, '−'),
     el('span', {}, fmt(g.plays)),
-    el('button', { class: 'kr-btn', 'aria-label': 'One more play', onclick: () => patch(g.path, { plays: g.plays + 1 }) }, '+'));
+    el('button', { class: 'kr-btn', 'aria-label': tr('One more play'), onclick: () => patch(g.path, { plays: g.plays + 1 }) }, '+'));
   const top = d.scrollTop;
   d.replaceChildren(
-    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon close-x', 'aria-label': 'Close', onclick: () => select(null) }, icon('x')),
+    el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon close-x', 'aria-label': tr('Close'), onclick: () => select(null) }, icon('x')),
     el('div', { class: 'stage' }, g.cover && el('img', { class: 'aura', src: coverUrl(g), alt: '', draggable: 'false' }), el('div', { class: 'plank' }), standEl(g, 296, 232)),
     el('div', { class: 'facts' },
       el('h1', {}, g.name),
-      el('button', { class: 'kr-btn kr-btn--play play', onclick: () => play(g.path) }, icon('play'), 'Play'),
+      el('button', { class: 'kr-btn kr-btn--play play', onclick: () => play(g.path) }, icon('play'), tr('Play')),
       el('div', { class: 'pair' },
-        S.set.pics && el('button', { class: 'kr-btn wide' + (canDecrypt(g) ? ' kr-btn--export' : ''), onclick: () => openImages(g.path) }, icon('image'), 'View images'),
-        el('button', { class: 'kr-btn', 'aria-pressed': g.favorite ? 'true' : 'false', onclick: () => patch(g.path, { favorite: !g.favorite }) }, icon('star', 'star'), 'Favorite'),
-        el('button', { class: 'kr-btn', 'aria-pressed': g.finished ? 'true' : 'false', onclick: () => patch(g.path, { finished: !g.finished }) }, icon('check'), 'Finished'),
-        el('button', { class: 'kr-btn' + (S.set.pics ? '' : ' wide'), onclick: () => openFolder(g.path) }, icon('folder'), 'Game folder'),
-        S.set.pics && el('button', { class: 'kr-btn', onclick: () => openCg(g.path) }, icon('image'), 'CG set')),
+        S.set.pics && el('button', { class: 'kr-btn wide' + (canDecrypt(g) ? ' kr-btn--export' : ''), onclick: () => openImages(g.path) }, icon('image'), tr('View images')),
+        el('button', { class: 'kr-btn', 'aria-pressed': g.favorite ? 'true' : 'false', onclick: () => patch(g.path, { favorite: !g.favorite }) }, icon('star', 'star'), tr('Favorite')),
+        el('button', { class: 'kr-btn', 'aria-pressed': g.finished ? 'true' : 'false', onclick: () => patch(g.path, { finished: !g.finished }) }, icon('check'), tr('Finished')),
+        el('button', { class: 'kr-btn' + (S.set.pics ? '' : ' wide'), onclick: () => openFolder(g.path) }, icon('folder'), tr('Game folder')),
+        S.set.pics && el('button', { class: 'kr-btn', onclick: () => openCg(g.path) }, icon('image'), tr('CG set'))),
       el('dl', {},
-        g.engine && [el('dt', {}, 'Engine'), el('dd', {}, g.engine)],
-        el('dt', {}, 'Plays'), el('dd', {}, stepper),
-        el('dt', {}, 'Last played'), el('dd', {}, when(g.last_played)),
-        el('dt', {}, 'Added'), el('dd', {}, when(g.added)),
-        el('dt', {}, 'Library'), el('dd', {}, libName(g)),
-        el('dt', {}, 'Starts'), el('dd', { class: 'data' }, g.exe ? baseName(g.exe) : 'Found automatically'),
-        el('dt', {}, 'Folder'), el('dd', { class: 'data' }, g.path)),
+        g.engine && [el('dt', {}, tr('Engine||what a game is made with')), el('dd', {}, g.engine)],
+        el('dt', {}, tr('Plays||how often a game was played')), el('dd', {}, stepper),
+        el('dt', {}, tr('Last played')), el('dd', {}, when(g.last_played)),
+        el('dt', {}, tr('Added||when a game came on the shelf')), el('dd', {}, when(g.added)),
+        el('dt', {}, tr('Library')), el('dd', {}, libName(g)),
+        el('dt', {}, tr('Starts||the file that starts a game')), el('dd', { class: 'data' }, g.exe ? baseName(g.exe) : tr('Found automatically')),
+        el('dt', {}, tr('Folder')), el('dd', { class: 'data' }, g.path)),
       el('div', { class: 'badges' },
-        el('button', { class: 'kr-btn kr-btn--sm', onclick: () => setCover(g.path) }, 'Set cover'),
-        g.cover_user && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => clearCover(g.path) }, 'Reset cover'),
-        el('button', { class: 'kr-btn kr-btn--sm', onclick: () => chooseExe(g.path) }, 'Choose executable'),
-        g.exe && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => patch(g.path, { exe: null }) }, 'Find automatically'),
-        armButton('Remove from shelf', 'Press again to remove', () => removeGame(g.path), 'kr-btn kr-btn--sm kr-btn--danger'))));
+        el('button', { class: 'kr-btn kr-btn--sm', onclick: () => setCover(g.path) }, tr('Set cover')),
+        g.cover_user && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => clearCover(g.path) }, tr('Reset cover')),
+        el('button', { class: 'kr-btn kr-btn--sm', onclick: () => chooseExe(g.path) }, tr('Choose executable')),
+        g.exe && el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: () => patch(g.path, { exe: null }) }, tr('Find automatically')),
+        armButton(tr('Remove from shelf'), tr('Press again to remove'), () => removeGame(g.path), 'kr-btn kr-btn--sm kr-btn--danger'))));
   if (shown === g.path) d.scrollTop = top;
   shown = g.path;
 }
@@ -818,23 +824,23 @@ async function play(path) {
   try {
     const r = await invoke('play', { path });
     replaceGame(r.game);
-    if (r.launched) status(`Started ${r.game.name}`, 'ok');
-    else status('No executable found, so the folder was opened instead.', 'bad', { label: 'Choose executable', fn: () => chooseExe(path) });
+    if (r.launched) status(tr('Started {game}', { game: r.game.name }), 'ok');
+    else status(tr('No executable found, so the folder was opened instead.'), 'bad', { label: tr('Choose executable'), fn: () => chooseExe(path) });
   } catch (e) { status(String(e), 'bad'); }
 }
 
 async function openFolder(path) {
-  if (!(await invoke('open_path', { path, select: false }))) status('This folder has moved, or its drive isn’t connected.', 'bad');
+  if (!(await invoke('open_path', { path, select: false }))) status(tr('This folder has moved, or its drive isn\'t connected.'), 'bad');
 }
 
 async function openCg(path) {
-  if (!(await invoke('open_cg', { path }))) status('This game has no CG set yet.', '', { label: 'View images to export one', fn: () => openImages(path) });
+  if (!(await invoke('open_cg', { path }))) status(tr('This game has no CG set yet.'), '', { label: tr('View images to export one'), fn: () => openImages(path) });
 }
 
 async function setCover(path) {
-  const src = await T.dialog.open({ title: 'Choose a cover', multiple: false, filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }] });
+  const src = await T.dialog.open({ title: tr('Choose a cover'), multiple: false, filters: [{ name: tr('Images'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }] });
   if (!src) return;
-  try { replaceGame(await invoke('set_cover', { path, src })); status('Cover updated', 'ok'); } catch (e) { status(String(e), 'bad'); }
+  try { replaceGame(await invoke('set_cover', { path, src })); status(tr('Cover updated'), 'ok'); } catch (e) { status(String(e), 'bad'); }
 }
 
 async function clearCover(path) {
@@ -842,7 +848,7 @@ async function clearCover(path) {
 }
 
 async function chooseExe(path) {
-  const exe = await T.dialog.open({ title: 'Choose the file that starts this game', defaultPath: path, multiple: false, filters: [{ name: 'Programs', extensions: ['exe', 'bat', 'lnk'] }, { name: 'All files', extensions: ['*'] }] });
+  const exe = await T.dialog.open({ title: tr('Choose the file that starts this game'), defaultPath: path, multiple: false, filters: [{ name: tr('Programs'), extensions: ['exe', 'bat', 'lnk'] }, { name: tr('All files'), extensions: ['*'] }] });
   if (exe) patch(path, { exe });
 }
 
@@ -850,29 +856,29 @@ async function removeGame(path) {
   const g = game(path);
   applySnapshot(await invoke('hide_game', { path, hidden: true }));
   renderShelf();
-  status(`Removed ${g ? g.name : 'the game'} from the shelf. Its files are untouched.`, '', { label: 'Undo', fn: async () => { applySnapshot(await invoke('hide_game', { path, hidden: false })); status(); renderShelf(); } });
+  status(g ? tr('Removed {game} from the shelf. Its files are untouched.', { game: g.name }) : tr('Removed the game from the shelf. Its files are untouched.'), '', { label: tr('Undo'), fn: async () => { applySnapshot(await invoke('hide_game', { path, hidden: false })); status(); renderShelf(); } });
 }
 
 function gameMenu(x, y, g) {
   menu(x, y, [
-    { label: 'Play', icon: 'play', key: 'Enter', fn: () => play(g.path) },
-    S.set.pics && { label: 'View images', icon: 'image', fn: () => openImages(g.path) },
+    { label: tr('Play'), icon: 'play', key: 'Enter', fn: () => play(g.path) },
+    S.set.pics && { label: tr('View images'), icon: 'image', fn: () => openImages(g.path) },
     '-',
-    { label: 'Open game folder', icon: 'folder', fn: () => openFolder(g.path) },
-    S.set.pics && { label: 'Open CG set', fn: () => openCg(g.path) },
+    { label: tr('Open game folder'), icon: 'folder', fn: () => openFolder(g.path) },
+    S.set.pics && { label: tr('Open CG set'), fn: () => openCg(g.path) },
     '-',
-    { label: g.favorite ? 'Unfavorite' : 'Favorite', icon: 'star', fn: () => patch(g.path, { favorite: !g.favorite }) },
-    { label: g.finished ? 'Mark as not finished' : 'Mark as finished', icon: 'check', fn: () => patch(g.path, { finished: !g.finished }) },
-    { label: 'Set cover', fn: () => setCover(g.path) },
-    { label: 'Choose executable', fn: () => chooseExe(g.path) },
+    { label: g.favorite ? tr('Unfavorite||verb') : tr('Favorite||verb'), icon: 'star', fn: () => patch(g.path, { favorite: !g.favorite }) },
+    { label: g.finished ? tr('Mark as not finished') : tr('Mark as finished'), icon: 'check', fn: () => patch(g.path, { finished: !g.finished }) },
+    { label: tr('Set cover'), fn: () => setCover(g.path) },
+    { label: tr('Choose executable'), fn: () => chooseExe(g.path) },
     '-',
-    { label: 'Remove from shelf', danger: true, fn: () => removeGame(g.path) },
+    { label: tr('Remove from shelf'), danger: true, fn: () => removeGame(g.path) },
   ].filter(Boolean));
 }
 
 const bare = (p) => String(p).replace(/[\\/]+$/, '').toLowerCase();
 async function addLibrary(dropped) {
-  const path = typeof dropped === 'string' ? dropped : await T.dialog.open({ directory: true, title: 'Add a library: a folder whose subfolders are games' });
+  const path = typeof dropped === 'string' ? dropped : await T.dialog.open({ directory: true, title: tr('Add a library: a folder whose subfolders are games') });
   if (!path) return;
   applySnapshot(await invoke('add_library', { path }));
   S.set.lib = S.libs.find((l) => bare(l.path) === bare(path))?.path || 'all';
@@ -884,17 +890,17 @@ async function addLibrary(dropped) {
 function dropFolder({ paths: [path] = [], position }) {
   if (!path) return;
   const add = async () => {
-    if (!(await invoke('is_folder', { path }))) return status('Drop the folder your games are in.', 'bad');
+    if (!(await invoke('is_folder', { path }))) return status(tr('Drop the folder your games are in.'), 'bad');
     if (S.mode === 'images') closeImages();
     if (S.libs.some((l) => bare(l.path) === bare(path))) return go(S.libs.find((l) => bare(l.path) === bare(path)).path);
     await addLibrary(path);
     const lib = S.libs.find((l) => bare(l.path) === bare(path));
-    if (lib) status(`Added ${lib.name} as a library`, 'ok', { label: 'Undo', fn: async () => { applySnapshot(await invoke('remove_library', { path: lib.path })); S.set.lib = 'home'; saveSettings(); status(); renderShelf(); } });
+    if (lib) status(tr('Added {library} as a library', { library: lib.name }), 'ok', { label: tr('Undo'), fn: async () => { applySnapshot(await invoke('remove_library', { path: lib.path })); S.set.lib = 'home'; saveSettings(); status(); renderShelf(); } });
   };
   if (!S.set.pics) return add();
   menu((position?.x || 0) / devicePixelRatio, (position?.y || 0) / devicePixelRatio, [
-    { label: 'Look at this game’s images', icon: 'image', fn: () => openImages(path) },
-    { label: 'Add as a library', icon: 'plus', fn: add },
+    { label: tr('Look at this game’s images'), icon: 'image', fn: () => openImages(path) },
+    { label: tr('Add as a library'), icon: 'plus', fn: add },
   ]);
 }
 
@@ -907,13 +913,13 @@ function setPics(on) {
 
 function libMenu(x, y, lib) {
   menu(x, y, [
-    { label: 'Open in Explorer', icon: 'folder', fn: () => openFolder(lib.path) },
-    { label: 'Rename', fn: () => renameLibrary(lib) },
+    { label: tr('Open in Explorer'), icon: 'folder', fn: () => openFolder(lib.path) },
+    { label: tr('Rename'), fn: () => renameLibrary(lib) },
     '-',
-    { label: 'Remove library', danger: true, fn: async () => {
+    { label: tr('Remove library'), danger: true, fn: async () => {
       applySnapshot(await invoke('remove_library', { path: lib.path }));
       renderShelf();
-      status(`Removed ${lib.name}. Its files are untouched.`, '', { label: 'Undo', fn: async () => {
+      status(tr('Removed the library {library}. Its files are untouched.', { library: lib.name }), '', { label: tr('Undo'), fn: async () => {
         applySnapshot(await invoke('add_library', { path: lib.path }));
         applySnapshot(await invoke('rename_library', { path: lib.path, name: lib.name }));
         status(); renderShelf(); rescan();
@@ -932,8 +938,8 @@ function renameLibrary(lib) {
     renderShelf();
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  dialog(el('h2', {}, 'Rename library'), el('p', {}, lib.path), input,
-    el('div', { class: 'row' }, el('button', { class: 'kr-btn', onclick: closeLayer }, 'Cancel'), el('button', { class: 'kr-btn kr-btn--play', onclick: go }, 'Rename')));
+  dialog(el('h2', {}, tr('Rename library')), el('p', {}, lib.path), input,
+    el('div', { class: 'row' }, el('button', { class: 'kr-btn', onclick: closeLayer }, tr('Cancel')), el('button', { class: 'kr-btn kr-btn--play', onclick: go }, tr('Rename'))));
   input.focus(); input.select();
 }
 
@@ -977,10 +983,10 @@ function themeGrid() {
     setTheme(id, e);
     for (const b of grid.children) b.setAttribute('aria-checked', b.dataset.theme === id ? 'true' : 'false');
   };
-  const grid = el('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' }, THEMES.map((t) => {
+  const grid = el('div', { class: 'themes', role: 'radiogroup', 'aria-label': tr('Theme') }, THEMES.map((t) => {
     const b = el('button', { class: 'swatch', role: 'radio', 'data-theme': t.id, 'aria-checked': t.id === S.set.theme ? 'true' : 'false', title: t.note, onclick: (e) => pick(t.id, e) });
     b.innerHTML = t.svg();
-    b.append(el('i'), el('b', {}, t.name), el('em', {}, t.kanji));
+    b.append(el('i'), el('b', {}, t.name), ...(t.name === t.kanji ? [] : [el('em', { lang: 'ja' }, t.kanji)]));
     return b;
   }));
   grid.addEventListener('keydown', (e) => {
@@ -995,39 +1001,74 @@ function themeGrid() {
   return grid;
 }
 
+/** Each by its own name, the same in every language. */
+const LANGUAGES = [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['ru', 'Русский'], ['zh', '中文'], ['ja', '日本語'], ['ko', '한국어']];
+function languageSelect() {
+  const now = LANGUAGES.find(([tag]) => tag === S.set.language)?.[0] || '';
+  return el('select', { id: 'language', class: 'kr-select', onchange: (e) => setLanguage(e.target.value) },
+    [['', tr('Same as Windows')], ...LANGUAGES].map(([tag, name]) => el('option', { value: tag, selected: tag === now, lang: tag || null }, name)));
+}
+
+/** Everything is said anew, and Settings stays open where it was. */
+let speaking = 0;
+async function setLanguage(tag) {
+  const turn = ++speaking;
+  S.set.language = tag;
+  saveSettings();
+  const words = await invoke('words', { chosen: tag });
+  if (turn !== speaking) return;
+  setWords(words);
+  pageWords();
+  status();
+  const top = $('canvas').scrollTop, at = $('layer').querySelector('.dialog')?.scrollTop;
+  if (S.mode === 'images') { renderRail(); renderBar(); renderImages(); } else renderShelf();
+  $('canvas').scrollTop = top;
+  if (!$('language')) return; // Settings was closed meanwhile
+  settingsDialog();
+  $('layer').querySelector('.dialog').scrollTop = at;
+  $('language').focus({ preventScroll: true });
+}
+
+/** What stands in index.html itself. */
+function pageWords() {
+  for (const [id, label] of [['w-min', tr('Minimize')], ['w-max', tr('Maximize')], ['w-close', tr('Close')], ['rail', tr('Libraries')]]) $(id).setAttribute('aria-label', label);
+  noticeWords();
+}
+
 function settingsDialog() {
   const grid = themeGrid();
-  const copy = el('small', {}, 'Checking the spare shelf…');
+  const copy = el('small', {}, tr('Checking the spare shelf…'));
   invoke('last_good_copy').then((when) => {
-    copy.textContent = when ? 'Last good shelf copy · ' + new Date(when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'No readable shelf copy yet';
-  }).catch(() => { copy.textContent = 'Couldn’t check the spare shelf'; });
-  const covers = el('small', {}, S.coversDir || 'Pictures named after each game’s folder');
-  const stop = el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: async () => { await dropCovers(); covers.textContent = 'Pictures named after each game’s folder'; stop.hidden = true; } }, 'Stop using it');
+    copy.textContent = when ? tr('Last good shelf copy: {when}', { when: new Date(when).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) }) : tr('No readable shelf copy yet');
+  }).catch(() => { copy.textContent = tr('Couldn’t check the spare shelf'); });
+  const covers = el('small', {}, S.coversDir || tr('Pictures named after each game’s folder'));
+  const stop = el('button', { class: 'kr-btn kr-btn--sm kr-btn--ghost', onclick: async () => { await dropCovers(); covers.textContent = tr('Pictures named after each game’s folder'); stop.hidden = true; } }, tr('Stop using it'));
   stop.hidden = !S.coversDir;
-  const removed = S.hidden > 0 && el('div', {}, el('span', {}, `Removed games: ${fmt(S.hidden)}`, el('small', {}, 'Games you took off the shelf. Their files are untouched')),
+  const removed = S.hidden > 0 && el('div', {}, el('span', {}, tr('Removed games: {n}', { n: S.hidden }), el('small', {}, tr('Games you took off the shelf. Their files are untouched'))),
     el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => {
       applySnapshot(await invoke('unhide_games'));
       removed.remove();
-      status('The removed games are back on the shelf', 'ok');
+      status(tr('The removed games are back on the shelf'), 'ok');
       if (S.mode === 'shelf') { const top = $('canvas').scrollTop; renderShelf(); $('canvas').scrollTop = top; }
-    } }, 'Put them back'));
-  const d = dialog(el('h2', {}, 'Themes and settings'), grid,
+    } }, tr('Put them back')));
+  const d = dialog(el('h2', {}, tr('Themes and settings')), grid,
     el('div', { class: 'options' },
-      el('label', {}, el('span', {}, 'Movement', el('small', {}, 'Petals, sparks and flames in the scene, and things that slide')),
+      el('label', {}, el('span', {}, tr('Language')), languageSelect()),
+      el('label', {}, el('span', {}, tr('Movement'), el('small', {}, tr('Petals, sparks and flames in the scene, and things that slide'))),
         el('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: !S.set.calm, onchange: (e) => { S.set.calm = !e.target.checked; saveSettings(); drawScene(); } })),
-      el('label', {}, el('span', {}, 'Game pictures', el('small', {}, 'View and save the artwork inside RPG Maker and WOLF RPG games you own')),
+      el('label', {}, el('span', {}, tr('Game pictures'), el('small', {}, tr('View and save the artwork inside RPG Maker and WOLF RPG games you own'))),
         el('input', { class: 'switch', type: 'checkbox', role: 'switch', checked: !!S.set.pics, onchange: (e) => setPics(e.target.checked) })),
-      el('div', {}, el('span', {}, 'Covers folder', covers), stop, el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => { if (await pickCovers()) { covers.textContent = S.coversDir; stop.hidden = false; } } }, 'Choose')),
-      el('div', {}, el('span', {}, 'Libraries', el('small', {}, 'Kura looks for new games each time it opens'), copy), el('button', { class: 'kr-btn kr-btn--sm', onclick: rescan }, 'Look now')),
+      el('div', {}, el('span', {}, tr('Covers folder'), covers), stop, el('button', { class: 'kr-btn kr-btn--sm', onclick: async () => { if (await pickCovers()) { covers.textContent = S.coversDir; stop.hidden = false; } } }, tr('Choose'))),
+      el('div', {}, el('span', {}, tr('Libraries'), el('small', {}, tr('Kura looks for new games each time it opens')), copy), el('button', { class: 'kr-btn kr-btn--sm', onclick: rescan }, tr('Look now'))),
       removed,
-      el('div', {}, el('span', {}, 'Problems', el('small', {}, 'What went wrong in Kura, without the names of your games')), el('button', { id: 'problems-open', class: 'kr-btn kr-btn--sm', 'aria-haspopup': 'dialog', onclick: problemsDialog }, 'Show'))),
-    el('div', { class: 'row' }, el('button', { class: 'kr-btn kr-btn--play', onclick: closeLayer }, 'Done')));
+      el('div', {}, el('span', {}, tr('Problems'), el('small', {}, tr('What went wrong in Kura, without the names of your games'))), el('button', { id: 'problems-open', class: 'kr-btn kr-btn--sm', 'aria-haspopup': 'dialog', onclick: problemsDialog }, tr('Show')))),
+    el('div', { class: 'row' }, el('button', { class: 'kr-btn kr-btn--play', onclick: closeLayer }, tr('Done'))));
   d.classList.add('dialog--wide');
   grid.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
 }
 
 async function pickCovers() {
-  const path = await T.dialog.open({ directory: true, title: 'Covers folder: images named after each game’s folder' });
+  const path = await T.dialog.open({ directory: true, title: tr('Covers folder: images named after each game’s folder') });
   if (!path) return false;
   await invoke('set_covers_dir', { path });
   S.coversDir = path;
@@ -1038,12 +1079,12 @@ async function dropCovers() { await invoke('set_covers_dir', { path: null }); S.
 
 function appMenu(x, y) {
   menu(x, y, [
-    { label: 'Add library', icon: 'plus', fn: addLibrary },
-    { label: 'Rescan libraries', icon: 'refresh', key: 'F5', fn: rescan },
-    S.set.pics && { label: 'Open a game’s images', icon: 'image', key: 'Ctrl+O', fn: pickImages },
+    { label: tr('Add library'), icon: 'plus', fn: addLibrary },
+    { label: tr('Rescan libraries'), icon: 'refresh', key: 'F5', fn: rescan },
+    S.set.pics && { label: tr('Open a game’s images'), icon: 'image', key: 'Ctrl+O', fn: pickImages },
     '-',
-    { label: 'Themes and settings', icon: 'palette', key: 'Ctrl+,', fn: settingsDialog },
-    { label: S.set.rail ? 'Hide the rail' : 'Show the rail', icon: 'list', key: 'Ctrl+B', fn: toggleRail },
+    { label: tr('Themes and settings'), icon: 'palette', key: 'Ctrl+,', fn: settingsDialog },
+    { label: S.set.rail ? tr('Hide the rail||the list at the left side') : tr('Show the rail||the list at the left side'), icon: 'list', key: 'Ctrl+B', fn: toggleRail },
   ].filter(Boolean));
 }
 
@@ -1149,7 +1190,7 @@ listen('saved', () => { S.unsaved = null; drawStatus(); });
 function openArg(arg) {
   if (arg === '--settings') settingsDialog();
   else if (arg && S.set.pics) openImages(arg);
-  else if (arg) status('Looking inside games is switched off.', '', { label: 'Switch it on', fn: () => { setPics(true); openImages(arg); } });
+  else if (arg) status(tr('Looking inside games is switched off.'), '', { label: tr('Switch it on'), fn: () => { setPics(true); openImages(arg); } });
 }
 listen('open-arg', (ev) => { if (!choosingShelf) openArg(ev.payload); });
 
@@ -1165,9 +1206,9 @@ function compareShelves(options) {
   choosingShelf = true;
   return new Promise((resolve) => {
     const note = el('p', { role: 'alert' });
-    const search = el('input', { type: 'search', class: 'kr-input', placeholder: 'Find a game in both shelves', 'aria-label': 'Find a game in both shelves' });
+    const search = el('input', { type: 'search', class: 'kr-input', placeholder: tr('Find a game in both shelves'), 'aria-label': tr('Find a game in both shelves') });
     let busy = false;
-    const cancel = el('button', { class: 'kr-btn', onclick: () => { if (!busy) win.close(); } }, 'Close without choosing');
+    const cancel = el('button', { class: 'kr-btn', onclick: () => { if (!busy) win.close(); } }, tr('Close without choosing'));
     async function choose(older) {
       if (busy) return;
       busy = true;
@@ -1185,25 +1226,25 @@ function compareShelves(options) {
     }
     const refresh = [];
     function card({ games, missing }, index) {
-      const heading = index ? 'Spare copy' : 'Current shelf';
+      const heading = index ? tr('Spare copy') : tr('Current shelf');
       const list = el('ul', { tabindex: 0, 'aria-label': heading });
       const count = el('small');
       refresh.push(() => {
         const q = search.value.trim().toLowerCase();
         const found = q ? games.filter(([name]) => name.toLowerCase().includes(q)) : games;
-        count.textContent = found.length > 100 ? 'First 100 of ' + fmt(found.length) + ' matches' : plural(found.length, 'match', 'matches');
+        count.textContent = found.length > 100 ? tn('First 100 of {n} matches', found.length) : tn('{n} matches', found.length);
         list.replaceChildren(...found.slice(0, 100).map(([name, favorite, plays]) =>
-          el('li', {}, (favorite ? '★ ' : '') + name, el('small', {}, plural(plays, 'play')))));
+          el('li', {}, (favorite ? '★ ' : '') + name, el('small', {}, tn('{n} plays', plays)))));
         list.scrollTop = 0;
       });
       return el('section', {}, el('h3', {}, heading),
-        el('p', {}, plural(games.length, 'game'), ' · ', plural(games.filter(g => g[1]).length, 'favorite')),
-        el('small', {}, missing ? plural(missing, 'entry', 'entries') + ' without a folder' : 'All entries have folders'),
-        list, count, el('button', { class: 'kr-btn', onclick: () => choose(!!index) }, index ? 'Use spare copy' : 'Use current shelf'));
+        el('p', {}, tn('{n} games', games.length), ' · ', tn('{n} favorites', games.filter(g => g[1]).length)),
+        el('small', {}, missing ? tn('{n} entries without a folder', missing) : tr('All entries have folders')),
+        list, count, el('button', { class: 'kr-btn', onclick: () => choose(!!index) }, index ? tr('Use spare copy') : tr('Use current shelf')));
     }
     const box = el('div', { class: 'dialog shelf-choice', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'choice-heading' },
-      el('h2', { id: 'choice-heading' }, 'Which shelf should Kura open?'),
-      el('p', {}, 'Some game entries have no folder. Kura keeps both original files and opens the games with folders from the shelf you choose.'),
+      el('h2', { id: 'choice-heading' }, tr('Which shelf should Kura open?')),
+      el('p', {}, tr('Some game entries have no folder. Kura keeps both original files and opens the games with folders from the shelf you choose.')),
       search, el('div', { class: 'shelf-versions' }, options.map(card)), note, cancel);
     search.oninput = () => refresh.forEach(update => update());
     search.oninput();
@@ -1213,6 +1254,8 @@ function compareShelves(options) {
 }
 
 (async function start() {
+  setWords(WORDS);
+  pageWords();
   const options = await invoke('shelf_options');
   if (options) {
     invoke('reveal').catch(() => win.show());
@@ -1220,6 +1263,8 @@ function compareShelves(options) {
   }
   const snap = await invoke('load_state');
   Object.assign(S.set, snap.settings || {});
+  // The language stands in the shelf that was just chosen.
+  if (options) { setWords(await invoke('words', { chosen: String(S.set.language || '') })); pageWords(); }
   // Kura 0.2 had no home page, and its shelves are now part of it.
   if (!snap.settings?.home) {
     S.set.home = true; S.set.lib = 'home';

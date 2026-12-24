@@ -3,6 +3,8 @@
 'use strict';
 
 (async () => {
+  setWords(WORDS);
+  document.title = tr('Kura Setup');
   const T = window.__TAURI__, call = T.core.invoke, win = T.window.getCurrentWindow();
   const $ = (id) => document.getElementById(id);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,32 +43,35 @@
   }
   let done = false, busy = false;
 
-  $('bar-name').textContent = removing ? 'Uninstall Kura' : `Kura ${info.version}`;
-  $('option-text').textContent = removing ? 'Also delete my covers, favorites and play counts' : 'Put Kura on the desktop';
+  $('close').setAttribute('aria-label', tr('Close'));
+  $('no').textContent = tr('Cancel');
+
+  $('bar-name').textContent = removing ? tr('Uninstall Kura') : `Kura ${info.version}`;
+  $('option-text').textContent = removing ? tr('Also delete my covers, favorites and play counts') : tr('Put Kura on the desktop');
   $('tick').checked = !removing && info.desktop;
   $('no').hidden = !removing;
-  $('where').textContent = removing ? 'Your games stay where they are.' : info.dir;
-  if (removing) say('Remove Kura?', 'Your games aren’t touched. Your shelf is kept for next time, unless you tick the box.', 'Remove');
-  else if (info.existing) say('Update Kura', 'Your shelf, covers and play counts stay as they are.', 'Update');
-  else say('Kura', 'A shelf for all your games, with their covers, play counts and the pictures inside them.', 'Install');
+  $('where').textContent = removing ? tr('Your games stay where they are.') : info.dir;
+  if (removing) say(tr('Remove Kura?'), tr('Your games aren’t touched. Your shelf is kept for next time, unless you tick the box.'), tr('Remove'));
+  else if (info.existing) say(tr('Update Kura'), tr('Your shelf, covers and play counts stay as they are.'), tr('Update'));
+  else say('Kura', tr('A shelf for all your games, with their covers, play counts and the pictures inside them.'), tr('Install'));
 
   async function go() {
     if (busy) return;
-    if (done) return removing ? win.close() : call('setup_launch').catch((e) => say('Kura', String(e), 'Try again'));
+    if (done) return removing ? win.close() : call('setup_launch').catch((e) => say('Kura', String(e), tr('Try again')));
     busy = true;
     $('option').hidden = $('no').hidden = true;
-    say(removing ? 'Clearing the shelf' : 'Filling the shelf', removing ? 'One moment.' : 'This takes a second or two.');
+    say(removing ? tr('Clearing the shelf') : tr('Filling the shelf'), removing ? tr('One moment.') : tr('This takes a second or two.'));
     try {
       if (!removing && info.existing) await fill(false);
       const [left] = await Promise.all([call('setup_run', { tick: $('tick').checked }), fill(!removing)]);
       done = true;
-      if (removing) say(left ? 'Kura is uninstalled' : 'Kura is gone', left ? `Your games are still here. ${left}` : 'Your games are still here.', 'Close');
-      else say('Kura is ready', info.existing ? 'Everything is back on the shelf.' : 'Open it and add the folder your games are in.', 'Open Kura');
+      if (removing) say(left ? tr('Kura is uninstalled') : tr('Kura is gone'), sentences(tr('Your games are still here.'), left), tr('Close'));
+      else say(tr('Kura is ready'), info.existing ? tr('Everything is back on the shelf.') : tr('Open it and add the folder your games are in.'), tr('Open Kura'));
     } catch (e) {
       await fill(removing || info.existing);
       $('option').hidden = false;
       $('no').hidden = !removing;
-      say('That didn’t work', String(e), 'Try again');
+      say(tr('That didn’t work'), String(e), tr('Try again'));
     }
     busy = false;
     $('go').focus({ focusVisible: false });

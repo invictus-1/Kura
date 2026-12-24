@@ -19,6 +19,9 @@ mod trouble;
 mod webview2;
 #[path = "packs.rs"]
 mod wolf;
+mod words;
+#[cfg(test)]
+mod words_list;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -38,6 +41,7 @@ use images::ImageSet;
 use library::{Game, Library};
 use problem_list::Problem;
 use problems::Detail;
+use words::{tr, Lang};
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -58,7 +62,7 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trouble::caught(f))).unwrap_or_else(|_| {
         trouble::no_game();
-        Err("A damaged file couldn't be read.".into())
+        Err(tr("A damaged file couldn't be read.").into())
     })
 }
 
@@ -142,7 +146,9 @@ pub struct Core {
     pub missing: Mutex<HashSet<String>>,
 }
 
-pub const MOVED: &str = "This folder has moved, or its drive isn't connected.";
+pub fn moved() -> String {
+    tr("This folder has moved, or its drive isn't connected.").into()
+}
 
 /// KURA_DATA gives a test its own shelf.
 pub fn test_data() -> Option<PathBuf> {
@@ -190,7 +196,7 @@ impl Core {
         // closing doesn't ask about it. Only a write that was tried and failed counts as unsaved.
         let blocked = self.read_only || lock(&self.candidates).is_some();
         let res = if blocked {
-            Err("it couldn't be read when Kura started. Close Kura and open it again.".to_string())
+            Err(tr("It couldn't be read when Kura started. Close Kura and open it again.").to_string())
         } else {
             self.write(data).map_err(|e| {
                 trouble::note(Problem::Save, &e);
@@ -318,14 +324,14 @@ fn choose(dir: &Path, versions: &Candidates, older: bool) -> std::io::Result<Dat
     let backup = dir.join("kura.json.bak");
     let unchanged = || -> std::io::Result<()> {
         if fs::read(&main)? != versions[0] || fs::read(&backup)? != versions[1] {
-            return Err(std::io::Error::other("a shelf changed while you were choosing"));
+            return Err(std::io::Error::other(tr("a shelf changed while you were choosing||a reason, inside brackets")));
         }
         Ok(())
     };
     unchanged()?;
     let mut chosen: Data = serde_json::from_slice(&versions[older as usize])?;
     chosen.games.retain(|g| !g.path.trim().is_empty());
-    if chosen.games.is_empty() { return Err(std::io::Error::other("no usable games")); }
+    if chosen.games.is_empty() { return Err(std::io::Error::other(tr("no usable games||a reason, inside brackets"))); }
     // Preserve the unchosen shelf as well, even after the next startup copy.
     let when = now_ms() as u64;
     write_new(&dir.join(format!("kura-damaged-{when}.json")), &versions[0])?;
@@ -343,7 +349,7 @@ fn choose_shelf(core: State<'_, Arc<Core>>, older: bool) -> Result<(), String> {
     let mut data = lock(&core.data);
     let mut guard = lock(&core.candidates);
     let versions = guard.as_ref().ok_or("There is no pending shelf choice.")?;
-    *data = choose(&core.dir, versions, older).map_err(|e| format!("Couldn’t save your choice ({e}). Close Kura and try again."))?;
+    *data = choose(&core.dir, versions, older).map_err(|e| words::fill("Couldn’t save your choice ({why}). Close Kura and try again.", &[("why", &e)]))?;
     *guard = None;
     Ok(())
 }
@@ -658,14 +664,14 @@ fn set_cover(core: State<'_, Arc<Core>>, path: String, src: Option<String>) -> R
 fn read_cover(src: &str) -> Result<(Vec<u8>, String), String> {
     let src = Path::new(src);
     fs::File::open(src).map_err(no_cover)?;
-    let raw = images::read_capped(src, images::MAX_PICTURE).map_err(|e| format!("Couldn't copy the cover: {e}"))?;
-    guarded(|| images::decode(&raw)).map_err(|_| "Kura can't read this picture. The cover stays as it was.")?;
+    let raw = images::read_capped(src, images::MAX_PICTURE).map_err(|e| words::fill("Couldn't copy the cover: {why}", &[("why", &e)]))?;
+    guarded(|| images::decode(&raw)).map_err(|_| tr("Kura can't read this picture. The cover stays as it was."))?;
     Ok((raw, src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into())))
 }
 
 fn no_cover(e: std::io::Error) -> String {
     trouble::no_copy(&e);
-    format!("Couldn't copy the cover: {e}")
+    words::fill("Couldn't copy the cover: {why}", &[("why", &e)])
 }
 
 /// Takes away the covers a game had before. One the spare copy of the shelf still names stays, for the day that is needed.
@@ -686,7 +692,7 @@ fn forget_covers(dir: &Path, path: &str, now: &str) {
 
 fn cover(core: &Core, path: String, src: Option<String>) -> Result<Game, String> {
     if core.read_only || lock(&core.candidates).is_some() {
-        return Err("Nothing can be saved now. Close Kura and open it again.".into()); // it would replace an earlier cover
+        return Err(tr("Nothing can be saved now. Close Kura and open it again.").into()); // it would replace an earlier cover
     }
     // Read from the disk before taking the lock.
     let chosen = src.as_deref().map(read_cover).transpose()?;
@@ -698,7 +704,7 @@ fn cover(core: &Core, path: String, src: Option<String>) -> Result<Game, String>
         }
     };
     let mut d = lock(&core.data);
-    let g = d.games.iter_mut().find(|g| g.path == path).ok_or("That game is no longer on the shelf.")?;
+    let g = d.games.iter_mut().find(|g| g.path == path).ok_or_else(|| tr("That game is no longer on the shelf."))?;
     let mut new = None;
     match chosen {
         Some((raw, ext)) => {
@@ -764,7 +770,7 @@ struct Played {
 fn play(core: State<'_, Arc<Core>>, path: String) -> Result<Played, String> {
     let dir = PathBuf::from(&path);
     if !dir.is_dir() {
-        return Err(MOVED.into());
+        return Err(moved());
     }
     let chosen = lock(&core.data).games.iter().find(|g| g.path == path).and_then(|g| g.exe.clone());
     let exe = chosen.map(PathBuf::from).filter(|p| p.is_file()).or_else(|| library::find_exe(&dir));
@@ -779,7 +785,7 @@ fn play(core: State<'_, Arc<Core>>, path: String) -> Result<Played, String> {
         }
     };
     let mut d = lock(&core.data);
-    let g = d.games.iter_mut().find(|g| g.path == path).ok_or("That game is no longer on the shelf.")?;
+    let g = d.games.iter_mut().find(|g| g.path == path).ok_or_else(|| tr("That game is no longer on the shelf."))?;
     // Opening the folder because there was nothing to start isn't a play.
     if launched {
         g.plays += 1;
@@ -887,7 +893,7 @@ fn close_images(core: State<'_, Arc<Core>>) {
 }
 
 fn current_set(core: &Core, id: u64) -> Result<Arc<ImageSet>, String> {
-    lock(&core.images).clone().filter(|s| s.id == id).ok_or_else(|| "That game is no longer open.".to_string())
+    lock(&core.images).clone().filter(|s| s.id == id).ok_or_else(|| tr("That game is no longer open.").to_string())
 }
 
 #[tauri::command(async)]
@@ -912,10 +918,10 @@ fn save_picture(dest: String, ext: &str, data: &[u8]) -> Result<String, String> 
     };
     result.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            return format!("{} is already there. Choose another name.", out.display());
+            return words::fill("{file} is already there. Choose another name.", &[("file", &out.display())]);
         }
         trouble::no_copy(&e);
-        format!("Couldn't save: {e}")
+        words::fill("Couldn't save: {why}", &[("why", &e)])
     })?;
     Ok(out.to_string_lossy().into_owned())
 }
@@ -1110,7 +1116,8 @@ fn setup_window(mode: setup::Mode) {
             let path = profile.path.clone();
             app.manage(profile);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("setup.html".into()))
-                .title(if mode == setup::Mode::Uninstall { "Uninstall Kura" } else { "Kura Setup" })
+                .title(if mode == setup::Mode::Uninstall { tr("Uninstall Kura") } else { tr("Kura Setup") })
+                .initialization_script(words::script())
                 .inner_size(860.0, 540.0)
                 .resizable(false)
                 .maximizable(false)
@@ -1260,6 +1267,8 @@ fn nothing_of_kura_runs_as_administrator() {
 }
 
 fn main() {
+    // The setup stays with this. Kura itself looks into its settings as soon as it has them.
+    words::speak(None);
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let mode = setup::mode(&args, &std::env::current_exe().unwrap_or_default());
     if mode != setup::Mode::App {
@@ -1324,6 +1333,7 @@ fn main() {
                 trouble::start();
                 trouble::no_boxes();
                 let core = Arc::new(Core::load());
+                words::speak(Lang::chosen(&lock(&core.data).settings));
                 app.manage(core.clone());
                 if let Some((problem, detail)) = core.found {
                     trouble::note(problem, detail);
@@ -1333,6 +1343,7 @@ fn main() {
                 let ground = lock(&core.data).settings.get("ground").and_then(|g| g.as_str()).and_then(|g| g.parse::<Color>().ok());
                 let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                     .title("Kura")
+                    .initialization_script(words::script())
                     .inner_size(1280.0, 820.0)
                     .min_inner_size(760.0, 480.0)
                     .decorations(false)
@@ -1400,7 +1411,8 @@ fn main() {
             trouble::clear_problems,
             trouble::record_problems,
             trouble::ended_badly,
-            trouble::page_problem
+            trouble::page_problem,
+            words::words
         ])
         .build(tauri::generate_context!())
         .expect("Kura couldn't start")
