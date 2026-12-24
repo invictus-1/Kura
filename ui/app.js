@@ -216,9 +216,11 @@ async function beforeClose(event) {
   const app = $('app'), layer = $('layer');
   const wasInert = app.inert;
   app.inert = layer.inert = true;
+  let answered = 0;
   try {
     if (S.exporting) {
       if (!await T.dialog.confirm('Kura is still exporting pictures. Close and stop?', { title: 'Kura', kind: 'warning' })) return;
+      answered = Date.now();
       if (S.exporting) await invoke('cancel_export');
       // The picture being written is finished first.
       for (let i = 0; S.exporting && i < 50; i++) await new Promise((done) => setTimeout(done, 100));
@@ -226,6 +228,8 @@ async function beforeClose(event) {
     try {
       await finishChanges();
     } catch {
+      // The second click of a double click on the first question must not answer this one.
+      await new Promise((done) => setTimeout(done, answered + 700 - Date.now()));
       if (!await T.dialog.confirm('Some changes could not be saved. Close Kura and lose those changes?', { title: 'Kura', kind: 'warning' })) return;
     }
     await win.destroy();

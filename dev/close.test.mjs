@@ -56,3 +56,15 @@ test('closing asks before it stops an export, and waits for the picture being wr
   assert.deepEqual(log,['cancel_export','written','finish_saves'])
   assert.equal(p.events.at(-1),'closed')
 })
+test('a double click on the first question cannot answer the second one', async()=>{
+  const asked=[]
+  const p=page(async name=>{
+    if(name==='cancel_export')p.S.exporting=null
+    if(name==='finish_saves')throw Error('disk full')
+  },async text=>{asked.push([text.slice(0,4),Date.now()]);return asked.length<2})
+  p.S.exporting={total:3}
+  await p.close()
+  assert.deepEqual(asked.map(x=>x[0]),['Kura','Some'])
+  assert.ok(asked[1][1]-asked[0][1]>=600,`only ${asked[1][1]-asked[0][1]} ms between them`)
+  assert.deepEqual(p.events,['prevent'])
+})
