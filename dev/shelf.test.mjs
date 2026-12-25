@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openPage, tick } from './page.mjs';
-// Runs with this one: the list of the test program names the files one by one, and this one is new.
+// Run with this one: the list of the test program names the files one by one, and these are new.
 import './words.test.mjs';
+import './reader.test.mjs';
 
 const names = Array.from({ length: 24 }, (_, i) => `Game ${String(i + 1).padStart(2, '0')}`);
 const said = (page) => page.$('status-left').textContent;

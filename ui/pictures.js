@@ -42,7 +42,7 @@ async function openImages(path) {
   renderRail();
   renderBar();
   renderImages();
-  $('canvas').focus();
+  focusShelf();
   if (view.notes.length) status(sentences(...view.notes), 'bad');
 }
 
@@ -74,15 +74,16 @@ function imageList() {
   return list;
 }
 
-function renderImageBar() {
+function renderImageBar() { keepFocus($('bar'), drawImageBar); }
+function drawImageBar() {
   const im = S.img;
-  const filter = el('input', { id: 'search', placeholder: tn('Filter {n} images', im.entries.length), title: tn('Filter {n} images', im.entries.length), value: im.q, spellcheck: 'false',
+  const filter = el('input', { id: 'search', placeholder: tn('Filter {n} images', im.entries.length), title: tn('Filter {n} images', im.entries.length), 'aria-label': tn('Filter {n} images', im.entries.length), value: im.q, spellcheck: 'false',
     oninput: (e) => { im.q = e.target.value; im.sel.clear(); im.cursor = -1; renderImages(); } });
   $('bar').replaceChildren(
     el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('Back to the shelf'), title: `${tr('Back to the shelf')} (Esc)`, onclick: closeImages }, icon('back')),
     el('div', { class: 'where' }, el('b', {}, im.title), el('span', {}, im.kind)),
     el('label', { class: 'kr-input' }, icon('search'), filter),
-    sortSelect([['name', tr('Name')], ['size', tr('File size')], ['dims', tr('Dimensions')], ['folder', tr('Folder')], ['modified', tr('Date modified')]], S.set.isort, (v) => { S.set.isort = v; saveSettings(); renderImages(); $('canvas').focus(); }),
+    sortSelect([['name', tr('Name')], ['size', tr('File size')], ['dims', tr('Dimensions')], ['folder', tr('Folder')], ['modified', tr('Date modified')]], S.set.isort, (v) => { S.set.isort = v; saveSettings(); renderImages(); focusShelf(); }),
     el('button', { class: 'kr-btn kr-btn--ghost kr-btn--icon', 'aria-label': tr('Reverse order'), title: tr('Reverse order'), onclick: () => { S.set.idir = -S.set.idir; saveSettings(); renderImageBar(); renderImages(); } }, icon(S.set.idir > 0 ? 'up' : 'down')),
     el('input', { class: 'kr-range', type: 'range', min: '96', max: '320', step: '4', value: S.set.thumb, 'aria-label': tr('Thumbnail size'), title: tr('Thumbnail size'),
       oninput: (e) => { S.set.thumb = +e.target.value; saveSettings(); if (S.grid) { S.grid.o.min = S.set.thumb; S.grid.layout(); } } }),
@@ -120,7 +121,7 @@ function renderImages() {
     $('page').replaceChildren(el('div', { class: 'empty' }, el('p', {}, im.q ? tr('No images match “{search}”', { search: im.q }) : tr('No images in this folder'))));
   } else {
     canvas.scrollTop = 0;
-    S.grid = new VGrid(canvas, { min: S.set.thumb, gap: 8, pad: 16, stretch: true, height: (w) => w, render: thumbEl });
+    S.grid = new VGrid(canvas, { label: im.title, at: () => im.cursor, many: true, min: S.set.thumb, gap: 8, pad: 16, stretch: true, height: (w) => w, render: thumbEl });
     S.grid.set(im.list);
     if (im.cursor >= 0) S.grid.reveal(im.cursor);
   }
@@ -137,6 +138,7 @@ function markThumbs() {
     if (on && !check) node.append(el('span', { class: 'kr-thumb__check' }, icon('check')));
     else if (!on && check) check.remove();
   });
+  S.grid?.point();
   status();
 }
 
@@ -253,7 +255,7 @@ function lightbox(pos) {
       if (im.sortLater) { im.sortLater = false; renderImages(); }
       else { S.grid.reveal(pos); markThumbs(); }
     }
-    $('canvas').focus();
+    focusShelf();
   };
   const zoomAt = (nz, cx, cy) => { nz = Math.max(0.05, Math.min(16, nz)); x = cx - ((cx - x) / z) * nz; y = cy - ((cy - y) / z) * nz; z = nz; fit = false; place(); };
   box.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });

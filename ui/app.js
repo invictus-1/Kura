@@ -105,17 +105,44 @@ function when(ms, how = 'day') {
   return on(new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }));
 }
 
+// ---------------------------------------------------------------- lists for the keyboard and for screen readers
+
+/** One of a list: which one of how many, and with a name for `pointAt`. */
+function inList(e, list, i, n) {
+  for (const [k, v] of [['id', `${list}-${i}`], ['role', 'option'], ['aria-posinset', i + 1], ['aria-setsize', n]]) e.setAttribute(k, v);
+}
+/** The keyboard stays on the list, and this says at which of its things it is. */
+function pointAt(list, e) { if (e) list.setAttribute('aria-activedescendant', e.id); else list.removeAttribute('aria-activedescendant'); }
+
+/** `draw` builds part of the window anew. What had the keyboard there gets it back, by its words or else by its place. Not after a click: then Enter still plays. */
+function keepFocus(part, draw) {
+  const had = document.activeElement, all = () => [...part.querySelectorAll('button'), ...part.querySelectorAll('select')];
+  const words = (e) => e.getAttribute('data-key') || e.getAttribute('aria-label') || e.textContent;
+  const at = had && part.contains(had) && had.matches(':focus-visible') ? all().indexOf(had) : -1, name = at < 0 ? '' : words(had);
+  draw();
+  if (at < 0 || part.contains(document.activeElement)) return;
+  const now = all();
+  (now.find((e) => words(e) === name) || now[Math.min(at, now.length - 1)])?.focus({ preventScroll: true });
+}
+
+/** The keyboard to the shelf's list, or where one would be. */
+function focusShelf() { ($('page').querySelector('.vg') || $('canvas')).focus({ preventScroll: true }); }
+
+/** Said by a screen reader, and shown to nobody: for what changes without the keyboard going there. */
+function aloud(text) { $('aloud').textContent = text; }
+
 // ---------------------------------------------------------------- virtual grid
 
 class VGrid {
-  // o: { min, gap, pad, stretch, cols, height(w), render(item, i), board(w): how far down a cell its shelf is }
+  // o: { min, gap, pad, stretch, cols, height(w), render(item, i), board(w): how far down a cell its shelf is,
+  //      label: what a screen reader calls it, at(): the number the keyboard is at, many: more than one can be chosen }
   constructor(host, o) {
     this.host = host;
     this.o = o;
     this.items = [];
     this.live = new Map();
     this.cols = 1;
-    this.spacer = el('div', { class: 'vg' });
+    this.spacer = el('div', { class: 'vg', role: 'listbox', tabindex: '0', 'data-list': 'shelf', 'aria-label': o.label, 'aria-multiselectable': o.many ? 'true' : null });
     $('page').replaceChildren(this.spacer);
     this.onScroll = () => { this.scrolling = true; this.draw(); this.scrolling = false; };
     host.addEventListener('scroll', this.onScroll, { passive: true });
@@ -158,6 +185,7 @@ class VGrid {
       if (this.live.has(i)) continue;
       const e = this.o.render(this.items[i], i);
       const r = Math.floor(i / this.cols), c = i % this.cols;
+      inList(e, 'shelf', i, this.items.length);
       e.style.position = 'absolute';
       e.style.width = `${this.w}px`;
       e.style.height = `${this.h}px`;
@@ -165,7 +193,10 @@ class VGrid {
       this.spacer.append(e);
       this.live.set(i, e);
     }
+    this.point();
   }
+  /** Tells a screen reader which one the arrow keys are at. One that is scrolled away isn't there to be named. */
+  point() { pointAt(this.spacer, this.live.get(this.o.at())); }
   /** The same items in the same order, and only number i has changed. */
   renew(items, i) { this.items = items; this.live.get(i)?.remove(); this.live.delete(i); this.draw(); }
   each(fn) { for (const [i, e] of this.live) fn(this.items[i], e, i); }
@@ -301,15 +332,22 @@ function progress(label, done, total, beni) {
 // ---------------------------------------------------------------- layer: menus and dialogs
 
 let closeBox = null; // an open picture puts full screen back when it closes
+let before = null; // what had the keyboard when it opened, if the keyboard was used
 function closeLayer() {
-  const box = closeBox;
-  closeBox = null;
+  const box = closeBox, back = before;
+  closeBox = before = null;
   $('layer').replaceChildren();
   $('app').inert = false;
+  if (back?.isConnected) back.focus({ preventScroll: true });
   if (box) box();
 }
 /** What's behind a menu, dialog or picture can't be clicked or reached with Tab. */
-function showLayer(node) { $('layer').append(node); $('app').inert = true; }
+function showLayer(node) {
+  const had = document.activeElement;
+  if (had && $('app').contains(had) && had.matches(':focus-visible')) before = had;
+  $('layer').append(node);
+  $('app').inert = true;
+}
 
 function menu(x, y, items) {
   closeLayer();
@@ -334,9 +372,12 @@ function menu(x, y, items) {
 
 function dialog(...kids) {
   closeLayer();
-  const d = el('div', { class: 'dialog', role: 'dialog' }, ...kids);
+  const d = el('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dialog-title', tabindex: '-1' }, ...kids);
+  const title = d.querySelector('h2');
+  if (title && !title.id) title.id = 'dialog-title';
   const scrim = el('div', { class: 'scrim', onmousedown: (e) => { if (e.target === scrim) closeLayer(); } }, d);
   showLayer(scrim);
+  d.focus({ preventScroll: true }); // until whoever opened it knows a better place
   return d;
 }
 
@@ -346,7 +387,8 @@ function armButton(label, armed, fn, cls) {
   const b = el('button', { class: cls || 'kr-btn kr-btn--danger', onclick: () => {
     if (on) return fn();
     on = true; b.textContent = armed;
-    t = setTimeout(() => { on = false; b.textContent = label; }, 3000);
+    aloud(armed);
+    t = setTimeout(() => { on = false; b.textContent = label; aloud(''); }, 12000); // long enough to hear it and find the key
   } }, label);
   return b;
 }
@@ -465,6 +507,7 @@ const mark = (g) => [g.favorite && el('span', { class: 'kin', title: tr('Favorit
 /** A box on a shelf: w wide, its board h further down. */
 function cardEl(g, w, h) {
   const stand = standEl(g, w, h - 14);
+  stand.setAttribute('aria-hidden', 'true'); // its name stands below, and Enter plays it
   stand.append(el('button', { class: 'kr-btn kr-btn--sm kr-btn--play kr-card__play', tabindex: '-1', onclick: (e) => { e.stopPropagation(); play(g.path); }, ondblclick: (e) => e.stopPropagation() }, icon('play'), tr('Play')));
   const card = el('div', { class: 'kr-card', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, ...gameHandlers(g) },
     stand, el('div', { class: 'tag' }, el('div', { class: 'kr-card__title' }, g.name), el('div', { class: 'kr-card__meta' }, mark(g), el('span', {}, factFor(g)))));
@@ -521,8 +564,10 @@ function rowDate(g) {
 }
 
 function rowEl(g) {
+  const stand = standEl(g, 66, 48);
+  stand.setAttribute('aria-hidden', 'true');
   return el('div', { class: 'kr-row', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, ...gameHandlers(g) },
-    standEl(g, 66, 48),
+    stand,
     el('div', { class: 'kr-row__title' }, g.name),
     el('div', { class: 'kr-row__cell', style: 'width:132px' }, engineBadge(g)),
     el('div', { class: 'kr-row__cell' }, g.favorite && el('span', { class: 'kr-badge kr-badge--kin' }, icon('star'), tr('Favorite'))),
@@ -532,7 +577,8 @@ function rowEl(g) {
 
 // ---------------------------------------------------------------- shelf: render
 
-function renderRail() {
+function renderRail() { keepFocus($('rail'), drawRail); }
+function drawRail() {
   const rail = $('rail');
   if (S.mode === 'images' && S.img) {
     rail.className = 'kr-rail kr-rail--viewer';
@@ -550,7 +596,7 @@ function renderRail() {
     return;
   }
   rail.className = 'kr-rail';
-  const row = (key, ic, name, count, lib) => el('button', { class: 'kr-rail__row', 'aria-current': S.set.lib === key ? 'true' : null, title: lib ? lib.path : name,
+  const row = (key, ic, name, count, lib) => el('button', { class: 'kr-rail__row', 'aria-current': S.set.lib === key ? 'true' : null, title: lib ? lib.path : name, 'data-key': key,
     onclick: () => go(key),
     oncontextmenu: lib && ((e) => { e.preventDefault(); libMenu(e.clientX, e.clientY, lib); }) },
     icon(ic), el('span', { class: 'kr-rail__name' }, name),
@@ -588,7 +634,8 @@ function setView(v) {
 }
 
 let finder;
-function renderBar() {
+function renderBar() { keepFocus($('bar'), drawBar); }
+function drawBar() {
   const bar = $('bar');
   if (S.mode === 'images' && S.img) return renderImageBar();
   const home = atHome(), sorted = !home && S.set.lib !== 'recent';
@@ -598,6 +645,7 @@ function renderBar() {
   finder.querySelector('.kr-kbd').textContent = keys('Ctrl+F');
   const search = finder.querySelector('input');
   search.placeholder = search.title = tn('Search {n} games', S.games.length);
+  search.setAttribute('aria-label', search.title); // the box is a label too, and only the shortcut stands in it
   if (search.value !== S.q) search.value = S.q;
   const seg = (v, ic, label) => el('button', { 'aria-pressed': S.set.view === v ? 'true' : 'false', title: label, 'aria-label': label, onclick: () => setView(v) }, icon(ic));
   if (finder.parentNode === bar) while (bar.lastChild !== finder) bar.lastChild.remove(); else bar.replaceChildren(finder);
@@ -645,14 +693,17 @@ function heroGame() {
   return game(S.pick) || (played?.last_played ? played : last('added'));
 }
 
-function drawHero() {
+function drawHero() { keepFocus($('head'), layHero); }
+function layHero() {
   const g = heroGame(), head = $('head');
   const H = Math.round($('band').clientHeight * 0.64);
   const kicker = S.pick === g.path ? tr('The shelf picked this one') : g.last_played ? when(g.last_played, 'last') : tr('New on the shelf');
   const about = [libName(g), g.engine, g.plays && tn('Played {n} times', g.plays), g.finished && tr('Finished')].filter(Boolean).join('  ·  ');
-  const tile = el('div', { class: 'hero__box', ondblclick: () => play(g.path), onclick: () => select(g.path), oncontextmenu: gameHandlers(g).oncontextmenu }, standEl(g, Math.round(H * 1.28), H));
+  // The picture opens the game's page for the mouse, and its name for everybody.
+  const tile = el('div', { class: 'hero__box', 'aria-hidden': 'true', ondblclick: () => play(g.path), onclick: () => select(g.path), oncontextmenu: gameHandlers(g).oncontextmenu }, standEl(g, Math.round(H * 1.28), H));
   head.replaceChildren(tile,
-    el('div', { class: 'hero__text' }, el('div', { class: 'kicker' }, kicker), el('h1', { class: g.name.length > 46 ? 'long' : null, title: g.name, onclick: () => select(g.path) }, g.name), el('p', {}, about),
+    el('div', { class: 'hero__text' }, el('div', { class: 'kicker' }, kicker), el('h1', { class: g.name.length > 46 ? 'long' : null, title: g.name },
+      el('span', { role: 'button', tabindex: '0', 'data-list': 'hero', onclick: () => select(g.path), onkeydown: (e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) select(g.path); } }, g.name)), el('p', {}, about),
       el('div', { class: 'acts' },
         el('button', { class: 'kr-btn kr-btn--play', onclick: () => play(g.path) }, icon('play'), tr('Play')),
         canDecrypt(g) && el('button', { class: 'kr-btn', onclick: () => openImages(g.path) }, icon('image'), tr('Pictures')),
@@ -677,9 +728,12 @@ async function draw() {
 
 function drawHome() {
   const W = 184, H = boardAt(W);
-  const strip = (title, list, more) => {
+  const strip = (key, title, list, more) => {
     if (!list.length) return null;
-    const row = el('div', { class: 'strip__row planks' }, list.slice(0, 16).map((g) => { const c = cardEl(g, W, H); c.style.width = `${W}px`; return c; }));
+    const all = list.slice(0, 16);
+    const row = el('div', { class: 'strip__row planks', role: 'listbox', tabindex: '0', 'data-list': key, 'aria-label': title, 'aria-orientation': 'horizontal', onkeydown: moveInRow },
+      all.map((g, i) => { const c = cardEl(g, W, H); c.style.width = `${W}px`; inList(c, key, i, all.length); return c; }));
+    pointAt(row, chosenIn(row));
     row.style.setProperty('--bh', H);
     row.style.setProperty('--row', '100%');
     return el('section', { class: 'strip' }, el('h2', {}, title, more && el('button', { onclick: () => go(more) }, tr('All {n}||shows all games of this kind', { n: list.length }))), row);
@@ -695,15 +749,21 @@ function drawHome() {
   };
   const hero = heroGame(), keep = [...$('page').querySelectorAll('.strip__row')].map((x) => x.scrollLeft);
   $('page').replaceChildren(
-    ...[strip(tr('Keep playing'), by('last_played', (g) => g.last_played > 0 && !g.finished && g !== hero).slice(0, 16)),
-      strip(tr('New on the shelf'), by('added').slice(0, 16)),
-      strip(tr('Favorites'), by('last_played', PLACES.fav.has), 'fav'),
-      strip(tr('Not played yet'), by('added', PLACES.fresh.has), 'fresh'),
+    ...[strip('keep', tr('Keep playing'), by('last_played', (g) => g.last_played > 0 && !g.finished && g !== hero).slice(0, 16)),
+      strip('new', tr('New on the shelf'), by('added').slice(0, 16)),
+      strip('fav', tr('Favorites'), by('last_played', PLACES.fav.has), 'fav'),
+      strip('fresh', tr('Not played yet'), by('added', PLACES.fresh.has), 'fresh'),
       el('section', { class: 'strip' }, el('h2', {}, tr('Libraries')), el('div', { class: 'libs' }, S.libs.map(fan)))].filter(Boolean));
   $('page').querySelectorAll('.strip__row').forEach((x, i) => { x.scrollLeft = keep[i] || 0; });
 }
 
+/** Draws the shelf anew, and gives the keyboard back to the list that had it. */
 function drawShelf() {
+  const list = document.activeElement?.closest?.('[data-list]')?.getAttribute('data-list');
+  layShelf();
+  if (list && !$('canvas').contains(document.activeElement)) $('canvas').querySelector(`[data-list="${list}"]`)?.focus({ preventScroll: true });
+}
+function layShelf() {
   const canvas = $('canvas'), page = $('page'), band = $('band');
   const games = shelfGames();
   if (S.grid) { S.grid.destroy(); S.grid = null; }
@@ -720,9 +780,10 @@ function drawShelf() {
     const msg = S.q ? tr('No games match “{search}”', { search: S.q }) : S.set.lib === 'fav' ? tr('No favorites yet. Right-click a game to add one.') : S.set.lib === 'recent' ? tr('Nothing played yet') : S.set.lib === 'fresh' ? tr('You’ve played everything') : S.scanning ? tr('Looking through this library') : tr('No games in this library');
     return page.replaceChildren(el('div', { class: 'empty' }, el('p', {}, msg)));
   }
-  S.grid = S.set.view === 'list' ? new VGrid(canvas, { cols: 1, gap: 2, pad: 16, height: () => 60, render: rowEl })
-    : S.set.view === 'spines' ? new VGrid(canvas, { min: 42, gap: 3, pad: 28, height: () => 272, board: () => 250, render: (g) => { const e = spineEl(g); e.style.paddingBottom = '22px'; return e; } })
-      : new VGrid(canvas, { min: S.set.size, gap: 24, pad: 24, stretch: true, board: boardAt, height: (w) => boardAt(w) + 76, render: (g) => cardEl(g, S.grid.w, boardAt(S.grid.w)) });
+  const told = { label: said[0], at: () => S.grid.items.findIndex((g) => g.path === S.sel) };
+  S.grid = S.set.view === 'list' ? new VGrid(canvas, { ...told, cols: 1, gap: 2, pad: 16, height: () => 60, render: rowEl })
+    : S.set.view === 'spines' ? new VGrid(canvas, { ...told, min: 42, gap: 3, pad: 28, height: () => 272, board: () => 250, render: (g) => { const e = spineEl(g); e.style.paddingBottom = '22px'; return e; } })
+      : new VGrid(canvas, { ...told, min: S.set.size, gap: 24, pad: 24, stretch: true, board: boardAt, height: (w) => boardAt(w) + 76, render: (g) => cardEl(g, S.grid.w, boardAt(S.grid.w)) });
   S.grid.set(games);
 }
 
@@ -735,8 +796,13 @@ function renderShelf() {
   drawStatus();
 }
 
+/** The chosen game's box in one of Home's rows. */
+const chosenIn = (row) => [...row.children].find((e) => e.dataset.path === S.sel);
+
 function markSelection() {
   for (const e of $('canvas').querySelectorAll('[data-path]')) e.setAttribute('aria-selected', e.dataset.path === S.sel ? 'true' : 'false');
+  S.grid?.point();
+  for (const row of $('page').querySelectorAll('.strip__row')) pointAt(row, chosenIn(row));
 }
 
 function select(path) {
@@ -746,6 +812,11 @@ function select(path) {
 }
 
 function renderDetail() {
+  const d = $('detail'), had = document.activeElement, here = d.contains(had) && had.matches(':focus-visible');
+  keepFocus(d, drawDetail);
+  if (here && d.hidden) focusShelf();
+}
+function drawDetail() {
   const d = $('detail');
   const g = S.mode === 'shelf' && S.sel ? game(S.sel) : null;
   d.hidden = !g;
@@ -1095,6 +1166,17 @@ function toggleRail() {
 }
 
 // ---------------------------------------------------------------- keyboard
+
+/** Left and right in one of Home's rows. */
+function moveInRow(e) {
+  const row = e.target.closest('.strip__row'), all = row.children, n = all.length, cur = [...all].indexOf(chosenIn(row));
+  const d = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n }[e.key];
+  if (d == null || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  const next = all[Math.max(0, Math.min(n - 1, cur < 0 ? 0 : cur + d))];
+  select(next.dataset.path);
+  next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
 function moveInGrid(e) {
   if (!S.grid) return false;

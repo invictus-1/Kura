@@ -124,7 +124,7 @@ function noticeWords() {
 async function startNotices() {
   const ask = (what) => invoke(what).catch(() => null);
   const [news, crashed] = await Promise.all([ask('shelf_news'), ask('ended_badly')]);
-  const close = (id) => () => { $(id).hidden = true; $('canvas').focus(); };
+  const close = (id) => () => { $(id).hidden = true; focusShelf(); };
   $('crashed-close').onclick = close('crashed');
   $('crashed-show').onclick = problemsDialog;
   $('shelf-news-close').onclick = close('shelf-news');

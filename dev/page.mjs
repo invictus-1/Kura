@@ -36,9 +36,10 @@ class Node {
   contains(e) { for (; e; e = e.parentNode) if (e === this) return true; return false; }
   setAttribute(k, v) { if (k === 'class') this.className = v; else if (k === 'src') this.src = v; else if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v); else this.attrs[k] = String(v); }
   getAttribute(k) { return (k.startsWith('data-') ? this.dataset[k.slice(5)] : this.attrs[k]) ?? null; }
+  removeAttribute(k) { this.toggleAttribute(k, false); }
   toggleAttribute(k, on) { if (on) this.setAttribute(k, ''); else if (k.startsWith('data-')) delete this.dataset[k.slice(5)]; else delete this.attrs[k]; }
   matches(s) {
-    return [...s.matchAll(/^[a-z]+|#[\w-]+|\.[\w-]+|\[([\w-]+)(?:="([^"]*)")?\]/gi)].every(([m, attr, v]) =>
+    return [...s.matchAll(/^[a-z]\w*|#[\w-]+|\.[\w-]+|\[([\w-]+)(?:="([^"]*)")?\]/gi)].every(([m, attr, v]) =>
       m[0] === '#' ? this.id === m.slice(1) : m[0] === '.' ? this.classList.contains(m.slice(1)) : attr ? this.getAttribute(attr) !== null && (v === undefined || this.getAttribute(attr) === v) : this.tagName === m.toUpperCase());
   }
   closest(s) { for (let e = this; e; e = e.parentNode) if (e.matches(s)) return e; return null; }
