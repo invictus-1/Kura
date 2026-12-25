@@ -543,7 +543,7 @@ function renderRail() {
       onclick: () => { im.folder = f; im.sel.clear(); im.cursor = -1; renderRail(); renderImages(); } },
       icon(ic), el('span', { class: 'kr-rail__name' }, name), el('span', { class: 'kr-rail__count' }, fmt(count)));
     rail.replaceChildren(
-      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, tr('Back to the shelf')), el('span', { class: 'kr-rail__count' }, 'Esc')),
+      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, tr('Back to the shelf')), el('span', { class: 'kr-rail__count kr-rail__key' }, 'Esc')),
       row(null, 'image', tr('All images'), im.entries.length),
       el('div', { class: 'kr-rail__head' }, tr('Folders')),
       ...im.folders.map((f, i) => row(i, 'folder', f, counts[i])));

@@ -49,6 +49,7 @@ const PAGES = {
   shelf: ['index.html?calm&pics&lib=all', 'S.set.sort = "played"; renderShelf(); select(S.games[1].path)'],
   list: ['index.html?calm&lib=all&view=list', ''],
   spines: ['index.html?calm&lib=all&view=spines', 'S.set.lib = "fresh"; renderShelf(); appMenu(900, 60)'],
+  sure: ['index.html?calm&pics&lib=all', 'select(S.games[1].path); const b = document.querySelector("#detail .kr-btn--danger"); b.click(); b.scrollIntoView()'],
   menu: ['index.html?calm&pics&lib=all', 'gameMenu(500, 200, S.games[1])'],
   settings: ['index.html?calm&pics&removed', 'settingsDialog()'],
   'settings below': ['index.html?calm&pics&removed', 'settingsDialog(); document.querySelector(".dialog").scrollTop = 9999'],
@@ -85,6 +86,6 @@ for (const lang of LANGS) for (const page of Object.keys(PAGES)) {
 }
 // The smallest window, and every theme with its own titles.
 for (const lang of LANGS.filter((l) => /en|de|ru|long/.test(l))) for (const page of ['home', 'shelf', 'settings', 'pictures', 'export', 'problems', 'first', 'two shelves']) await show(lang, page, 'night', 760, 480);
-if (LANGS.includes('ru')) for (const theme of ['matsuri', 'showa', 'arcade', 'quest', 'matcha', 'sora', 'pocket', 'sumi', 'washi']) for (const page of ['home', 'setup', 'settings']) await show(LANGS.includes('long') ? 'long' : 'ru', page, theme);
+if (LANGS.some((l) => /ru|long/.test(l))) for (const theme of ['matsuri', 'showa', 'arcade', 'quest', 'matcha', 'sora', 'pocket', 'sumi', 'washi']) for (const page of ['home', 'setup', 'settings']) await show(LANGS.includes('long') ? 'long' : 'ru', page, theme);
 console.log(bad ? `${bad} places` : 'nothing cut off');
 cdp('Browser.close'); await sleep(400); process.exit(bad ? 1 : 0);

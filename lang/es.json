@@ -128,7 +128,7 @@
   "Flowers over a red bridge": "Flores sobre un puente rojo",
   "Folder": "Carpeta",
   "Folders": "Carpetas",
-  "Found automatically": "Se busca automáticamente",
+  "Found automatically": "Encontrado automáticamente",
   "Four shades of green": "Cuatro tonos de verde",
   "Game folder": "Carpeta",
   "Game pictures": "Imágenes de los juegos",
@@ -406,7 +406,7 @@
   "not encrypted||how a game's pictures are kept": "sin cifrar",
   "page {line}:{column}||a line and a column in Kura's own page": "página {line}:{column}",
   "{chosen} of {n} images selected": [
-    "{chosen} de {n} imagen seleccionadas",
+    "{chosen} de {n} imagen seleccionada",
     "{chosen} de {n} imágenes seleccionadas"
   ],
   "{file} can't run on this PC. It may be damaged.": "{file} no se puede ejecutar en este equipo. Puede que esté dañado.",

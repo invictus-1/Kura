@@ -122,7 +122,7 @@
   "Flowers over a red bridge": "红桥上的花",
   "Folder": "文件夹",
   "Folders": "文件夹",
-  "Found automatically": "自动查找",
+  "Found automatically": "已自动找到",
   "Four shades of green": "四种绿色",
   "Game folder": "游戏文件夹",
   "Game pictures": "游戏图片",
@@ -178,7 +178,7 @@
   "Look at this game’s images": "查看此游戏的图片",
   "Look now": "立即查找",
   "Looking inside games is switched off.": "查看游戏内部图片的功能已关闭。",
-  "Looking through this library": "正在查找此游戏库",
+  "Looking through this library": "正在扫描此游戏库",
   "MV encrypted (.rpgmvp)||how a game's pictures are kept": "MV 加密（.rpgmvp）",
   "MZ encrypted (.png_)||how a game's pictures are kept": "MZ 加密（.png_）",
   "Maple at a round window": "圆窗边的枫叶",
@@ -310,14 +310,14 @@
   "Summer Sky": "夏日天空",
   "Switch it on": "开启",
   "Tea Hills": "茶山",
-  "That archive is no longer open.": "该存档已不再打开。",
+  "That archive is no longer open.": "该资源包已不再打开。",
   "That didn’t work": "操作没有成功",
   "That didn’t work, so nothing has changed. Another program may be using the file with the list. Wait a moment and try again.": "操作没有成功，因此没有任何改动。可能有其他程序正在使用列表文件。请稍等片刻再试。",
   "That game is no longer on the shelf.": "该游戏已不在架上。",
   "That game is no longer open.": "该游戏已不再打开。",
-  "The archive ends early.": "存档不完整。",
-  "The archive's compressed data is damaged.": "存档中的压缩数据已损坏。",
-  "The archive's tables are damaged.": "存档的索引表已损坏。",
+  "The archive ends early.": "资源包不完整。",
+  "The archive's compressed data is damaged.": "资源包中的压缩数据已损坏。",
+  "The archive's tables are damaged.": "资源包的索引表已损坏。",
   "The castle is that way": "城堡在那边",
   "The file with your shelf or its spare copy couldn't be read, so nothing was saved until Kura was closed.": "无法读取保存游戏架的文件或其备用副本，因此在 Kura 关闭之前没有保存任何内容。",
   "The file with your shelf was damaged or missing, and no good copy could be read. The shelf started empty.": "保存游戏架的文件已损坏或缺失，也没有能读取的完好副本。游戏架从空白开始。",
@@ -334,8 +334,8 @@
   "Theme": "主题",
   "Themes and settings": "主题和设置",
   "This PC is missing Microsoft WebView2, which draws the window.\n\nGet it from Microsoft now? It is free and takes about a minute.": "这台电脑上缺少用来显示窗口的 Microsoft WebView2。\n\n现在从 Microsoft 获取吗？它是免费的，大约需要一分钟。",
-  "This archive is empty.": "此存档为空。",
-  "This archive's header is cut short.": "此存档的文件头不完整。",
+  "This archive is empty.": "此资源包为空。",
+  "This archive's header is cut short.": "此资源包的文件头不完整。",
   "This file is too big.": "此文件太大。",
   "This file is too short to be a picture.": "此文件太短，不可能是图片。",
   "This folder has moved, or its drive isn't connected.": "此文件夹已被移动，或其所在的驱动器未连接。",
@@ -364,7 +364,7 @@
   "View images to export one": "查看图片并导出",
   "View||how the shelf is shown": "视图",
   "View||verb, a picture": "查看",
-  "WOLF RPG archives ({versions})": "WOLF RPG 存档（{versions}）",
+  "WOLF RPG archives ({versions})": "WOLF RPG 资源包（{versions}）",
   "WebView2 couldn't be installed. Check your internet connection, then run this setup again.": "无法安装 WebView2。请检查网络连接，然后重新运行此安装程序。",
   "Welcome to Kura": "欢迎使用 Kura",
   "What it knows about that is in Settings, under Problems.": "相关信息可在“设置”的“问题”中查看。",
@@ -402,23 +402,23 @@
   "{folder} may lead through a link or be unavailable. Check the install folder before removing Kura.": "{folder} 可能经过链接，或者不可用。请先检查安装文件夹，再移除 Kura。",
   "{folder} may lead through a link or be unavailable. Nothing in it was deleted.": "{folder} 可能经过链接，或者不可用。其中的内容都没有删除。",
   "{name} couldn't be opened. {why}": "无法打开 {name}。{why}",
-  "{name} couldn't be opened: it isn't a WOLF archive Kura knows.": "无法打开 {name}：Kura 不认识这种 WOLF 存档。",
+  "{name} couldn't be opened: it isn't a WOLF archive Kura knows.": "无法打开 {name}：Kura 不认识这种 WOLF 资源包。",
   "{name} couldn't be opened: its key isn't one Kura knows.": "无法打开 {name}：Kura 不认识它的密钥。",
   "{name} uses {encryption} encryption, which Kura can't open yet.": "{name} 使用 {encryption} 加密，Kura 还无法打开。",
   "{n} B||bytes": "{n} B",
   "{n} KB": "{n} KB",
   "{n} MB": "{n} MB",
   "{n} archives couldn't be opened. {why}": [
-    "无法打开 {n} 个存档。{why}"
+    "无法打开 {n} 个资源包。{why}"
   ],
   "{n} archives couldn't be opened: their keys aren't ones Kura knows.": [
-    "无法打开 {n} 个存档：Kura 不认识它们的密钥。"
+    "无法打开 {n} 个资源包：Kura 不认识它们的密钥。"
   ],
   "{n} archives couldn't be opened: they aren't WOLF archives Kura knows.": [
-    "无法打开 {n} 个存档：Kura 不认识这种 WOLF 存档。"
+    "无法打开 {n} 个资源包：Kura 不认识这种 WOLF 资源包。"
   ],
   "{n} archives use {encryption} encryption, which Kura can't open yet.": [
-    "{n} 个存档使用 {encryption} 加密，Kura 还无法打开。"
+    "{n} 个资源包使用 {encryption} 加密，Kura 还无法打开。"
   ],
   "{n} days ago": [
     "{n} 天前"

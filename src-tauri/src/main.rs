@@ -16,6 +16,7 @@ mod problem_list;
 mod problems;
 mod setup;
 mod trouble;
+mod turn;
 mod webview2;
 #[path = "packs.rs"]
 mod wolf;
@@ -1205,11 +1206,10 @@ fn a_start_before_the_close_stays_closed() {
 }
 
 /// Takes in what is already on its way, then lets go of "Kura is running": a later start opens its
-/// own Kura, which waits for this one to be gone.
+/// own Kura, which waits for this one to be gone. Not while one is just looking whether Kura runs.
 fn stop_taking_starts(app: &AppHandle) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE};
-    let mut msg: MSG = unsafe { std::mem::zeroed() };
-    unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
+    let _turn = turn::Turn::take(&app.config().identifier);
+    turn::take_in();
     tauri_plugin_single_instance::destroy(app);
 }
 
@@ -1292,6 +1292,9 @@ fn main() {
         setup::Mode::Silent => std::process::exit(setup::install(setup::has_desktop_link()).is_err() as i32),
         _ => return setup_window(mode),
     }
+    let context = tauri::generate_context!();
+    // Until this copy has handed over or is the running one (turn.rs).
+    let turn = test_data().is_none().then(|| turn::Turn::take(&context.config().identifier));
     let mut builder = tauri::Builder::default();
     if test_data().is_none() {
         // Must come first: a second start brings the open window forward instead.
@@ -1324,6 +1327,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup({
             move |app| {
+                drop(turn);
                 if test_data().is_none() {
                     let Some(gate) = writer_gate_soon(SHELF_WRITER) else {
                         std::process::exit(0);
@@ -1414,7 +1418,7 @@ fn main() {
             trouble::page_problem,
             words::words
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Kura couldn't start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
