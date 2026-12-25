@@ -19,6 +19,7 @@ Kura gives the games you bought outside Steam a home. Point it at the folder the
 - 📚 **Boxes, spines or a list.** Covers keep their own shape, and spines take the colours of their cover.
 - 🖼️ **Made for RPG Maker fans.** Kura began as a way to look at the artwork inside RPG Maker and WOLF RPG games. That part is still here, switched off until you want it.
 - ⚡ **Quick.** The shelf is on screen in about half a second with 1,500 games on it.
+- 🌏 **English, Deutsch, Español, Русский, 中文, 日本語 and 한국어.** In the language of Windows, or the one you choose in Settings.
 
 ## Fifteen themes
 
