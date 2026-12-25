@@ -16,6 +16,9 @@
 #rail .kr-rail__row:has(.kr-rail__key) { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
 #rail .kr-rail__row:has(.kr-rail__key) .kr-rail__name { flex: 1 0 auto; max-width: 100%; line-height: 36px; }
 
+/* In a low window the list scrolls, and its bar takes room from the names. */
+@media (max-height: 600px) { #rail .kr-rail__row { gap: 7px; padding: 0 6px; } }
+
 /* The search field says how many there are. In a small window the text ends in "…", and is whole in the tooltip. */
 #bar .kr-input { min-width: min(215px, 17vw); }
 #bar .kr-input input { text-overflow: ellipsis; }
