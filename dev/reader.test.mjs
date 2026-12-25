@@ -138,3 +138,10 @@ test('the window’s own buttons are reached with Tab', async () => {
   const page = await openPage({ games: names });
   for (const id of ['w-min', 'w-max', 'w-close']) assert.equal(page.$(id).getAttribute('tabindex'), null);
 });
+
+test('a place is said apart from its number, and the sign of the theme is no word', async () => {
+  const page = await openPage({ games: names });
+  const said = page.all('.kr-rail__row').map((b) => b.kids.filter((n) => n.getAttribute?.('aria-hidden') !== 'true').map((n) => n.textContent ?? n).join('').trim());
+  assert.ok(said.includes('All games 60'), said.join(' | '));
+  assert.ok(said.includes('Settings'), said.join(' | '));
+});
