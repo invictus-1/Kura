@@ -63,6 +63,8 @@ function icon(name, cls) {
   return s;
 }
 
+/** Between two words side by side: a plain space in a flex box never reaches a screen reader, which says "All games3". */
+const apart = () => el('i', { class: 'apart' }, ' ');
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const k in props || {}) {
@@ -587,9 +589,9 @@ function drawRail() {
     for (const e of im.entries) counts[e.f]++;
     const row = (f, ic, name, count) => el('button', { class: 'kr-rail__row', 'aria-current': im.folder === f ? 'true' : null, title: name,
       onclick: () => { im.folder = f; im.sel.clear(); im.cursor = -1; renderRail(); renderImages(); } },
-      icon(ic), el('span', { class: 'kr-rail__name' }, name), ' ', el('span', { class: 'kr-rail__count' }, fmt(count)));
+      icon(ic), el('span', { class: 'kr-rail__name' }, name), apart(), el('span', { class: 'kr-rail__count' }, fmt(count)));
     rail.replaceChildren(
-      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, tr('Back to the shelf')), ' ', el('span', { class: 'kr-rail__count kr-rail__key' }, 'Esc')),
+      el('button', { class: 'kr-rail__row', onclick: closeImages }, icon('back'), el('span', { class: 'kr-rail__name' }, tr('Back to the shelf')), apart(), el('span', { class: 'kr-rail__count kr-rail__key' }, 'Esc')),
       row(null, 'image', tr('All images'), im.entries.length),
       el('div', { class: 'kr-rail__head' }, tr('Folders')),
       ...im.folders.map((f, i) => row(i, 'folder', f, counts[i])));
@@ -600,7 +602,7 @@ function drawRail() {
     onclick: () => go(key),
     oncontextmenu: lib && ((e) => { e.preventDefault(); libMenu(e.clientX, e.clientY, lib); }) },
     icon(ic), el('span', { class: 'kr-rail__name' }, name),
-    ' ', lib && lib.missing ? el('span', { class: 'kr-rail__alert', title: tr('This folder is missing') }, icon('alert')) : count != null && el('span', { class: 'kr-rail__count' }, fmt(count)));
+    apart(), lib && lib.missing ? el('span', { class: 'kr-rail__alert', title: tr('This folder is missing') }, icon('alert')) : count != null && el('span', { class: 'kr-rail__count' }, fmt(count)));
   const n = (f) => S.games.filter(f).length;
   rail.replaceChildren(
     ...Object.entries(PLACES).map(([k, p]) => row(k, p.icon, p.name, k === 'home' ? null : n(p.has))),
@@ -608,7 +610,7 @@ function drawRail() {
     ...S.libs.map((l) => row(l.path, 'folder', l.name, n((g) => g.lib === l.path), l)),
     el('div', { class: 'rail-foot' },
       el('button', { class: 'kr-rail__row', onclick: addLibrary }, icon('plus'), el('span', { class: 'kr-rail__name' }, tr('Add library'))),
-      S.set.pics && el('button', { class: 'kr-rail__row', onclick: pickImages }, icon('image'), el('span', { class: 'kr-rail__name' }, tr('Open images')), ' ', el('span', { class: 'kr-rail__count kr-rail__key' }, keys('Ctrl+O'))),
+      S.set.pics && el('button', { class: 'kr-rail__row', onclick: pickImages }, icon('image'), el('span', { class: 'kr-rail__name' }, tr('Open images')), apart(), el('span', { class: 'kr-rail__count kr-rail__key' }, keys('Ctrl+O'))),
       el('button', { class: 'kr-rail__row', onclick: settingsDialog }, icon('palette'), el('span', { class: 'kr-rail__name' }, tr('Settings')), el('span', { class: 'chip', lang: 'ja', 'aria-hidden': 'true' }, themeOf(S.set.theme).kanji))));
 }
 

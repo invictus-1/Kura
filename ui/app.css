@@ -316,3 +316,5 @@ body:has(#shelf-news:not([hidden])) #status { bottom: 240px; }
 
 @media (prefers-reduced-motion: reduce) { .box, .spine > div, .lib, .lib__fan img, #detail, #status, #peek { transition: none; animation: none; } }
 body.calm :is(.box, .spine > div, .lib, .lib__fan img, #detail, #status, #peek) { transition: none; animation: none; }
+/* A space for a screen reader only. It takes no room. */
+.apart { position: absolute; white-space: pre !important; }

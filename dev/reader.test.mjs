@@ -144,4 +144,7 @@ test('a place is said apart from its number, and the sign of the theme is no wor
   const said = page.all('.kr-rail__row').map((b) => b.kids.filter((n) => n.getAttribute?.('aria-hidden') !== 'true').map((n) => n.textContent ?? n).join('').trim());
   assert.ok(said.includes('All games 60'), said.join(' | '));
   assert.ok(said.includes('Settings'), said.join(' | '));
+  // In a flex box a plain space is dropped before a screen reader gets it: it has to be in a part of its own.
+  for (const row of page.all('.kr-rail__row')) assert.ok(row.kids.every((n) => n.getAttribute || String(n.textContent ?? n).trim()), 'a plain space: ' + row.textContent);
+  assert.equal(page.all('.kr-rail__row').find((b) => b.textContent.startsWith('All games')).kids.filter((n) => n.getAttribute?.('class') === 'apart' || n.className === 'apart').length, 1);
 });
