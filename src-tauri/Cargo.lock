@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "kura"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "encoding_rs",
  "image",
