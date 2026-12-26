@@ -304,7 +304,10 @@ function baseStatus() {
 function status(text, kind, action) {
   clearTimeout(flashTimer);
   said = text ? [text, kind, action] : [];
-  if (text) flashTimer = setTimeout(() => status(), 8000);
+  if (text) {
+    flashTimer = setTimeout(() => status(), 8000);
+    aloud(action ? `${text} ${action.label}` : text);
+  }
   drawStatus();
 }
 /** A shelf that isn't saved is said in front of everything else: no good news may cover it up. */
@@ -315,11 +318,14 @@ function drawStatus() {
   if (action) left.append(el('button', { class: 'linkish', onclick: action.fn }, action.label));
   statusBox();
 }
-/** The status bubble is only there while it has something to say. */
+/** The status bubble is only there while it has something to say. A screen reader misses what comes in together with its bubble, so `aloud` says it. */
 function statusBox() { $('status').hidden = !$('status-left').textContent && !$('status-right').childElementCount; }
 
+let progressing;
 function progress(label, done, total, beni) {
   const right = $('status-right');
+  if (label && label !== progressing) aloud(label); // once, not with every number
+  progressing = label;
   if (label == null) { right.replaceChildren(); return statusBox(); }
   right.replaceChildren(el('div', { class: 'kr-progress' + (beni ? ' kr-progress--scan' : '') },
     el('span', {}, label),
@@ -1267,7 +1273,7 @@ listen('tauri://drag-drop', (ev) => { if (!choosingShelf) dropFolder(ev.payload 
 listen('save-failed', (ev) => {
   const news = $('shelf-news');
   // It says the same already.
-  if (news.hidden || news.dataset.what !== 'locked') { S.unsaved = ev.payload; drawStatus(); }
+  if (news.hidden || news.dataset.what !== 'locked') { S.unsaved = ev.payload; drawStatus(); aloud($('status-left').textContent); }
 });
 listen('saved', () => { S.unsaved = null; drawStatus(); });
 

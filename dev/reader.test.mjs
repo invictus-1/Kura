@@ -164,3 +164,19 @@ test('a game on the shelf begins with its name, and Enter plays it', async () =>
     assert.equal(page.asks('play')[0].path, page.js('S.sel'));
   }
 });
+
+test('every message below is said once, with what its button does', async () => {
+  const page = await openPage({ games: names });
+  const said = () => page.$('aloud').textContent;
+  page.js(`status('Started Niwa', 'ok')`);
+  assert.equal(said(), 'Started Niwa');
+  assert.equal(page.$('status').getAttribute('role'), null); // or it would be said twice
+  page.js(`status('Removed Niwa from the shelf.', '', { label: 'Undo', fn: () => {} })`);
+  assert.equal(said(), 'Removed Niwa from the shelf. Undo');
+  page.js(`progress('Exporting', 1, 9)`);
+  assert.equal(said(), 'Exporting');
+  page.js(`aloud(''); progress('Exporting', 2, 9)`);
+  assert.equal(said(), ''); // not with every number
+  page.js(`progress(null); progress('Exporting', 1, 3)`);
+  assert.equal(said(), 'Exporting');
+});
