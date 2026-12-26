@@ -149,3 +149,18 @@ test('a place is said apart from its number, and the sign of the theme is no wor
   const theme = page.all('.kr-rail__row').find((b) => b.textContent.startsWith('Settings'));
   assert.ok(theme.kids.filter((n) => n.getAttribute?.('class') === 'chip' || n.className === 'chip').every((n) => n.getAttribute('aria-hidden') === 'true'));
 });
+
+test('a game on the shelf begins with its name, and Enter plays it', async () => {
+  for (const view of ['grid', 'list']) {
+    const page = await openPage({ games: names, settings: { view } });
+    const list = page.all('.vg')[0], first = list.children[0];
+    // Heard with a real screen reader: "Play Game 01 Never played, Game 01". The browser takes a button into the name unless the button itself is hidden.
+    for (const b of first.querySelectorAll('button')) assert.equal(b.getAttribute('aria-hidden'), 'true');
+    assert.equal(first.getAttribute('title'), 'Game 01');
+    assert.equal(first.getAttribute('aria-description'), '', 'the name is said a second time');
+    list.focus();
+    key(page, 'ArrowRight');
+    key(page, 'Enter');
+    assert.equal(page.asks('play')[0].path, page.js('S.sel'));
+  }
+});

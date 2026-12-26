@@ -508,8 +508,9 @@ const mark = (g) => [g.favorite && el('span', { class: 'kin', title: tr('Favorit
 function cardEl(g, w, h) {
   const stand = standEl(g, w, h - 14);
   stand.setAttribute('aria-hidden', 'true'); // its name stands below, and Enter plays it
-  stand.append(el('button', { class: 'kr-btn kr-btn--sm kr-btn--play kr-card__play', tabindex: '-1', onclick: (e) => { e.stopPropagation(); play(g.path); }, ondblclick: (e) => e.stopPropagation() }, icon('play'), tr('Play')));
-  const card = el('div', { class: 'kr-card', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, ...gameHandlers(g) },
+  // The button too: the browser puts one inside a hidden part into the game's name all the same, and before it.
+  stand.append(el('button', { class: 'kr-btn kr-btn--sm kr-btn--play kr-card__play', tabindex: '-1', 'aria-hidden': 'true', onclick: (e) => { e.stopPropagation(); play(g.path); }, ondblclick: (e) => e.stopPropagation() }, icon('play'), tr('Play')));
+  const card = el('div', { class: 'kr-card', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, 'aria-description': '', ...gameHandlers(g) },
     stand, el('div', { class: 'tag' }, el('div', { class: 'kr-card__title' }, g.name), el('div', { class: 'kr-card__meta' }, mark(g), el('span', {}, factFor(g)))));
   card.style.setProperty('--bh', h);
   return card;
@@ -566,7 +567,7 @@ function rowDate(g) {
 function rowEl(g) {
   const stand = standEl(g, 66, 48);
   stand.setAttribute('aria-hidden', 'true');
-  return el('div', { class: 'kr-row', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, ...gameHandlers(g) },
+  return el('div', { class: 'kr-row', 'data-path': g.path, 'aria-selected': S.sel === g.path ? 'true' : 'false', title: g.name, 'aria-description': '', ...gameHandlers(g) },
     stand,
     el('div', { class: 'kr-row__title' }, g.name),
     el('div', { class: 'kr-row__cell', style: 'width:132px' }, engineBadge(g)),
