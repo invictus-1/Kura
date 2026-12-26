@@ -141,10 +141,11 @@ test('the window’s own buttons are reached with Tab', async () => {
 
 test('a place is said apart from its number, and the sign of the theme is no word', async () => {
   const page = await openPage({ games: names });
-  const said = page.all('.kr-rail__row').map((b) => b.kids.filter((n) => n.getAttribute?.('aria-hidden') !== 'true').map((n) => n.textContent ?? n).join('').trim());
-  assert.ok(said.includes('All games 60'), said.join(' | '));
-  assert.ok(said.includes('Settings'), said.join(' | '));
-  // In a flex box a plain space is dropped before a screen reader gets it: it has to be in a part of its own.
-  for (const row of page.all('.kr-rail__row')) assert.ok(row.kids.every((n) => n.getAttribute || String(n.textContent ?? n).trim()), 'a plain space: ' + row.textContent);
-  assert.equal(page.all('.kr-rail__row').find((b) => b.textContent.startsWith('All games')).kids.filter((n) => n.getAttribute?.('class') === 'apart' || n.className === 'apart').length, 1);
+  // Heard with a real screen reader: of a button with two texts it makes one word, so each such button has a name of its own.
+  const said = page.all('.kr-rail__row').map((b) => b.getAttribute('aria-label'));
+  assert.ok(said.includes('All games, 60'), said.join(' | '));
+  assert.ok(said.includes('Home'), said.join(' | '));
+  for (const b of page.all('.kr-rail__row')) assert.ok(!b.getAttribute('title') || !b.getAttribute('aria-label')?.startsWith(b.getAttribute('title')), 'said twice: ' + b.getAttribute('title'));
+  const theme = page.all('.kr-rail__row').find((b) => b.textContent.startsWith('Settings'));
+  assert.ok(theme.kids.filter((n) => n.getAttribute?.('class') === 'chip' || n.className === 'chip').every((n) => n.getAttribute('aria-hidden') === 'true'));
 });
